@@ -199,9 +199,11 @@ class ImmHook : IFrameworkHook {
 
             hookBefore(
                 arrayOf(IMM_SERVICE_CLASS, IMM_IMPL_CLASS),
+                // the public method first: from Android 16 it clears the calling identity before it
+                // calls the internal one, where the caller can no longer be told apart
                 arrayOf(
+                    "getEnabledInputMethodSubtypeList",
                     "getEnabledInputMethodSubtypeListInternal",
-                    "getEnabledInputMethodSubtypeList"
                 )
             ) { methodName, frame, returnValue ->
                 subtypeListHook(methodName, frame, returnValue)
