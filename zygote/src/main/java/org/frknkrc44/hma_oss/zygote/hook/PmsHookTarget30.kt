@@ -1,13 +1,11 @@
 package org.frknkrc44.hma_oss.zygote.hook
 
-import android.os.Binder
 import android.os.Build
 import androidx.annotation.RequiresApi
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackageNameFromPackageSettings
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackagesForUidLocal
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.APPS_FILTER_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.PACKAGE_MANAGER_SERVICE_CLASS
 
 @RequiresApi(Build.VERSION_CODES.R)
 class PmsHookTarget30 : PmsHookTarget29N30() {
@@ -17,19 +15,10 @@ class PmsHookTarget30 : PmsHookTarget29N30() {
         super.load()
 
         hooker.apply {
-            hookBefore(
-                PACKAGE_MANAGER_SERVICE_CLASS,
-                "getPackageSetting",
-            ) { methodName, frame, returnValue ->
-                applyPackageHiding(
-                    methodName,
-                    returnValue,
-                    { Binder.getCallingUid() },
-                    { frame.getArgument(1) as? String },
-                    ::getPackagesForUidLocal,
-                    null,
-                )
-            }
+            // getPackageSetting is not hooked: the package manager passes its result to
+            // shouldFilterApplicationLocked, which treats a null setting as visible, so a hidden
+            // package skipped the filter below (an exception from getPackageGids, real answers from
+            // the key set and target SDK queries). The filter hook hides it on those paths.
 
             hookBefore(
                 APPS_FILTER_CLASS,
