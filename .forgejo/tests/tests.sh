@@ -456,9 +456,9 @@ EOF
     build_step ok build_rc=1
 
     # after the build, root reads .ci-out/upstream-desc and writes .ci-out/desc in a directory the build
-    # user owned until then: a symbolic link it leaves there (or .ci-out itself replaced by a link) must
-    # stop the step before root reads or writes through it. The sentinel stands for any file outside the
-    # tree. out_guard <name> <build() body after the zip> <expected error | ok>
+    # user owned until then: a link it leaves there (or .ci-out itself replaced by a link) must stop the
+    # step before root reads or writes through it. The sentinel stands for any file outside the tree.
+    # out_guard <name> <build() body after the zip> <expected error | ok>
     out_guard() {
         _b="$BW/guard-$1"; _s="$BW/sentinel-$1"; mkdir -p "$_b/.forgejo"
         cp "$ROOT/.forgejo/module-ci.sh" "$_b/.forgejo/"
@@ -485,6 +485,10 @@ EOF
     out_guard zip-symlink 'rm "$OUT/module.zip" && ln -s "$S" "$OUT/module.zip"' 'module.zip is not a regular file'
     out_guard desc-symlink 'ln -s "$S" "$OUT/desc"' 'desc is not a regular file'
     out_guard note-symlink 'ln -s "$S" "$OUT/upstream-desc"' 'upstream-desc is not a regular file'
+    # a hard link is a regular file too: the second name of the outside file must stop the step as well
+    out_guard desc-hardlink 'ln "$S" "$OUT/desc"' 'desc is not a regular file'
+    out_guard note-hardlink 'ln "$S" "$OUT/upstream-desc"' 'upstream-desc is not a regular file'
+    out_guard zip-hardlink 'rm "$OUT/module.zip" && ln "$S" "$OUT/module.zip"' 'module.zip is not a regular file'
 fi
 
 echo "passed $PASS failed $FAIL"
