@@ -1,5 +1,6 @@
 package org.frknkrc44.hma_oss.zygote.hook
 
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.os.Build
@@ -14,6 +15,7 @@ import org.frknkrc44.hma_oss.zygote.util.ZLUtils.dumpArgs
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getObjectField
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getStaticIntField
+import org.frknkrc44.hma_oss.zygote.util.ZLUtils.setObjectField
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.thisObject
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTIVITY_STARTER_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.COMPUTER_ENGINE_CLASS
@@ -30,6 +32,9 @@ class ActivityHook : IFrameworkHook {
                 "START_CLASS_NOT_FOUND",
             )
         }
+
+        // no activity class can have this name
+        private const val UNRESOLVABLE_CLASS = "."
     }
 
     override fun load() {
@@ -102,7 +107,9 @@ class ActivityHook : IFrameworkHook {
 
                             if (service.shouldHideActivityLaunch(caller, targetApp)) {
                                 logD(TAG) { "@executeRequest: insecure query from $caller, target: ${intent.component}" }
-                                returnValue.result = fakeReturnCode
+                                // without the resolved activity the starter takes its own path for a
+                                // missing one: result code, wait result, RESULT_CANCELED to the caller
+                                setObjectField(request, "activityInfo", null)
                                 service.increaseALFilterCount(caller)
                             }
                         }
@@ -135,7 +142,14 @@ class ActivityHook : IFrameworkHook {
 
                         if (service.shouldHideActivityLaunch(caller, targetApp)) {
                             logD(TAG) { "@executeRequest: insecure query from $caller, target: ${intent.component}" }
-                            returnValue.result = fakeReturnCode
+                            if (targetApp != null && getObjectField(request, "activityInfo") == null) {
+                                // the starter resolves the intent itself: a class that does not exist
+                                // makes it take its own path for a missing activity (result code,
+                                // wait result, RESULT_CANCELED to the caller)
+                                intent.component = ComponentName(targetApp, UNRESOLVABLE_CLASS)
+                            } else {
+                                returnValue.result = fakeReturnCode
+                            }
                             service.increaseALFilterCount(caller)
                         }
                     }
