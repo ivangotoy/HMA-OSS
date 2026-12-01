@@ -142,11 +142,11 @@ class ActivityHook : IFrameworkHook {
 
                         if (service.shouldHideActivityLaunch(caller, targetApp)) {
                             logD(TAG) { "@executeRequest: insecure query from $caller, target: ${intent.component}" }
-                            if (targetApp != null && getObjectField(request, "activityInfo") == null) {
+                            if (redirectsHiddenStart(targetApp, getObjectField(request, "activityInfo") != null)) {
                                 // the starter resolves the intent itself: a class that does not exist
                                 // makes it take its own path for a missing activity (result code,
                                 // wait result, RESULT_CANCELED to the caller)
-                                intent.component = ComponentName(targetApp, UNRESOLVABLE_CLASS)
+                                intent.component = ComponentName(targetApp!!, UNRESOLVABLE_CLASS)
                             } else {
                                 returnValue.result = fakeReturnCode
                             }
@@ -158,3 +158,10 @@ class ActivityHook : IFrameworkHook {
         }
     }
 }
+
+/**
+ * Whether the execute fallback points a hidden start at a class that cannot exist, so the starter
+ * answers as for a missing activity: only while the starter still has to resolve the intent.
+ */
+internal fun redirectsHiddenStart(targetApp: String?, activityResolved: Boolean) =
+    targetApp != null && !activityResolved
