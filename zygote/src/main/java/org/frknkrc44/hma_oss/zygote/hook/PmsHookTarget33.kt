@@ -1,15 +1,13 @@
 package org.frknkrc44.hma_oss.zygote.hook
 
 import android.annotation.SuppressLint
-import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.v7878.unsafe.Reflection.getDeclaredMethod
 import icu.nullptr.hidemyapplist.common.OSUtils
-import org.frknkrc44.hma_oss.zygote.service.SystemServerHook
+import org.frknkrc44.hma_oss.zygote.service.SystemServerHook.classLoader
 import org.frknkrc44.hma_oss.zygote.util.CollectionUtils.firstOrNullWithType
-import org.frknkrc44.hma_oss.zygote.util.CollectionUtils.firstWithType
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.binderLocalScope
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackageNameFromPackageSettings
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackagesForUidLocal
@@ -18,7 +16,6 @@ import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.APPS_FILTER_IMPL_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.COMPUTER_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.COMPUTER_ENGINE_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.PERMISSION_MANAGER_SERVICE_CLASS
 import java.lang.reflect.Method
 
 @SuppressLint("PrivateApi")
@@ -28,7 +25,7 @@ open class PmsHookTarget33 : PmsHookTargetBase() {
 
     protected open val getPackagesForUidMethod: Method by lazy {
         getDeclaredMethod(
-            SystemServerHook.classLoader!!.loadClass(COMPUTER_CLASS),
+            classLoader.loadClass(COMPUTER_CLASS),
             "getPackagesForUid",
             Int::class.java,
         )
@@ -113,22 +110,6 @@ open class PmsHookTarget33 : PmsHookTargetBase() {
                         getPackagesForUidCE(frame.getArgument(1) /* CE */, it)
                     },
                     true,
-                )
-            }
-
-            hookBefore(
-                arrayOf(COMPUTER_ENGINE_CLASS, PERMISSION_MANAGER_SERVICE_CLASS),
-                arrayOf("checkUidPermission"),
-            ) { methodName, frame, returnValue ->
-                val uid = frame.dumpArgs().firstWithType<Int>()
-
-                applyPackageHiding(
-                    methodName,
-                    returnValue,
-                    { Binder.getCallingUid() },
-                    { getPackagesForUidLocal(pms, uid).firstOrNull() },
-                    ::getPackagesForUidLocal,
-                    PackageManager.PERMISSION_DENIED
                 )
             }
         }

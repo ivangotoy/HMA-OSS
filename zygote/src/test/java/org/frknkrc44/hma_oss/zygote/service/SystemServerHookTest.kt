@@ -36,7 +36,8 @@ class SystemServerHookTest {
             assertFalse("init thread still running", initThread.isAlive)
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(oldHandler)
-            SystemServerHook.classLoader = null
+            // classLoader is lateinit: a null backing field is its unset state
+            SystemServerHook::class.java.getDeclaredField("classLoader").set(null, null)
             lookupThread.set(null, null)
         }
 
