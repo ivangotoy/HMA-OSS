@@ -199,12 +199,7 @@ class ImmHook : IFrameworkHook {
 
             hookBefore(
                 arrayOf(IMM_SERVICE_CLASS, IMM_IMPL_CLASS),
-                // the public method first: from Android 16 it clears the calling identity before it
-                // calls the internal one, where the caller can no longer be told apart
-                arrayOf(
-                    "getEnabledInputMethodSubtypeList",
-                    "getEnabledInputMethodSubtypeListInternal",
-                )
+                ENABLED_SUBTYPE_LIST_METHODS,
             ) { methodName, frame, returnValue ->
                 subtypeListHook(methodName, frame, returnValue)
             }
@@ -312,3 +307,13 @@ class ImmHook : IFrameworkHook {
     private fun callerIsSpoofed(caller: String) =
         getEnabledSettingsPresets(caller).contains(InputMethodPreset.NAME)
 }
+
+/**
+ * Names for the enabled subtype list hook, the public method first: the hook takes the first name
+ * the class declares, and from Android 16 the public method clears the calling identity before it
+ * calls the internal one, where the caller can no longer be told apart.
+ */
+internal val ENABLED_SUBTYPE_LIST_METHODS = arrayOf(
+    "getEnabledInputMethodSubtypeList",
+    "getEnabledInputMethodSubtypeListInternal",
+)
