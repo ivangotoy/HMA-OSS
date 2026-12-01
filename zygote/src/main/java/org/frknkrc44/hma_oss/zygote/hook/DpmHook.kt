@@ -96,12 +96,13 @@ class DpmHook : IFrameworkHook {
     private companion object {
         // DevicePolicyManagerService binder methods that return the device or profile owner component
         // from Owners as it is (getDeviceOwnerComponentOnUser from Android 15, getProfileOwner up to
-        // Android 11)
+        // Android 11, the supervision component, one of the two owners, from Android 11)
         val OWNER_REPLY_METHODS = arrayOf(
             "getDeviceOwnerComponent",
             "getDeviceOwnerComponentOnUser",
             "getProfileOwnerAsUser",
             "getProfileOwner",
+            "getProfileOwnerOrDeviceOwnerSupervisionComponent",
         )
     }
 }
