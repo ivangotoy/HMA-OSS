@@ -2,9 +2,12 @@ package org.frknkrc44.hma_oss.zygote.hook
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.pm.ParceledListSlice
+import android.os.Binder
+import android.os.IInterface
 import icu.nullptr.hidemyapplist.common.settings_presets.AccessibilityPreset
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils
+import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.returnType
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACCESSIBILITY_SERVICE_CLASS
 
@@ -36,7 +39,11 @@ class AccessibilityHook : IFrameworkHook {
             hookBefore(
                 ACCESSIBILITY_SERVICE_CLASS,
                 "addClient",
-            ) { _, _, returnValue ->
+            ) { _, frame, returnValue ->
+                // a client living in system_server is its own AccessibilityManager, which may connect
+                // while it serves an app: answering 0 there would leave it unregistered for good
+                if ((frame.getArgument(1) as? IInterface)?.asBinder() is Binder) return@hookBefore
+
                 val callingApps = ServiceUtils.getPackagesForUidLocal(pms)
                 if (callingApps.isEmpty()) return@hookBefore
 
