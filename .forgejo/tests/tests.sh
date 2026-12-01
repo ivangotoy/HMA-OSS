@@ -454,6 +454,37 @@ EOF
     build_step failed
     # a build_rc the caller exports is not taken for the build's exit status
     build_step ok build_rc=1
+
+    # after the build, root reads .ci-out/upstream-desc and writes .ci-out/desc in a directory the build
+    # user owned until then: a symbolic link it leaves there (or .ci-out itself replaced by a link) must
+    # stop the step before root reads or writes through it. The sentinel stands for any file outside the
+    # tree. out_guard <name> <build() body after the zip> <expected error | ok>
+    out_guard() {
+        _b="$BW/guard-$1"; _s="$BW/sentinel-$1"; mkdir -p "$_b/.forgejo"
+        cp "$ROOT/.forgejo/module-ci.sh" "$_b/.forgejo/"
+        printf 'line from outside the tree\n' > "$_s"
+        printf 'build() { S=%q; echo zip > "$OUT/module.zip"; %s; }\n' "$_s" "$2" > "$_b/.forgejo/module-ci.conf"
+        (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
+        : > "$_b/setpriv.log"; _rc=0
+        (cd "$_b" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+            REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
+        _d="$_b/.ci-out/desc"
+        if [ "$3" = ok ]; then
+            check "module-ci.sh build step, $1: exit 0, desc is the note's first line" \
+                sh -c '[ "$1" = 0 ] && [ "$(cat "$2")" = "note one" ]' _ "$_rc" "$_d"
+        else
+            check "module-ci.sh build step, $1: stops with '$3', outside file untouched and not copied" \
+                sh -c '[ "$1" != 0 ] && grep -q "^ERROR: .*$2" "$3" && [ "$(cat "$4")" = "line from outside the tree" ] &&
+                    ! { [ -f "$5" ] && [ ! -L "$5" ] && ! [ "$5" -ef "$4" ] && grep -q "outside the tree" "$5"; }' \
+                _ "$_rc" "$3" "$_b/out.log" "$_s" "$_d"
+        fi
+        [ "$_rc" = 0 ] || [ "$3" != ok ] || sed 's/^/out.log: /' "$_b/out.log"
+    }
+    out_guard note-file 'printf "note one\nnote two\n" > "$OUT/upstream-desc"' ok
+    out_guard out-symlink 'mkdir -p "$OUT.elsewhere" && cp "$OUT/module.zip" "$OUT.elsewhere/" && rm -rf "$OUT" && ln -s "$OUT.elsewhere" "$OUT"' 'is not a directory'
+    out_guard zip-symlink 'rm "$OUT/module.zip" && ln -s "$S" "$OUT/module.zip"' 'module.zip is not a regular file'
+    out_guard desc-symlink 'ln -s "$S" "$OUT/desc"' 'desc is not a regular file'
+    out_guard note-symlink 'ln -s "$S" "$OUT/upstream-desc"' 'upstream-desc is not a regular file'
 fi
 
 echo "passed $PASS failed $FAIL"
