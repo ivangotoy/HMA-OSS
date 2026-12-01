@@ -43,7 +43,7 @@ class DpmHook : IFrameworkHook {
                     logD(TAG) { "@$methodName: $amount entries filtered for $callingUid ($caller)" }
                     val last = lastDPMApp.getAndSet(caller)
                     if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
-                    returnValue.result = filtered
+                    returnValue.result = activeAdminsReply(filtered)
                     (result - filtered.toSet()).forEach {
                         dataHolder.putShouldHideUidCache(callingUid, caller, it.packageName)
                     }
@@ -128,3 +128,9 @@ class DpmHook : IFrameworkHook {
         }
     }
 }
+
+/**
+ * The getActiveAdmins reply once the hidden admins are taken out. DevicePolicyManagerService answers
+ * null, not an empty list, when no admin is active: a list with every admin hidden must read the same.
+ */
+internal fun <T> activeAdminsReply(visible: List<T>): List<T>? = visible.ifEmpty { null }
