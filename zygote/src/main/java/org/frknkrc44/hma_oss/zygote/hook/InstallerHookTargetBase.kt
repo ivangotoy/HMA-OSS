@@ -64,9 +64,8 @@ abstract class InstallerHookTargetBase : IFrameworkHook {
         val query = findTargetApp() ?: return
 
         for (caller in callingApps) {
-            if (!installerMayBeFakedFor(caller)) continue
             val isHide = service.shouldHideInstallationSource(caller, query, callingUser)
-            if (isHide == Constants.FAKE_INSTALLATION_SOURCE_DISABLED) continue
+            if (isHide == Constants.FAKE_INSTALLATION_SOURCE_DISABLED || !installerMayBeFakedFor(caller, isHide)) continue
 
             logD(TAG) { "@$methodName: Applied installer hiding for $caller - $callingUid => $isHide" }
 
@@ -79,10 +78,12 @@ abstract class InstallerHookTargetBase : IFrameworkHook {
 }
 
 /**
- * Whether the installer of a package may be faked for this caller. Not for the Play Store: it is
- * the faked installer, and the package manager asks these same methods whether the caller is the
- * installer (silent uninstall, installer of record), so faking it there gives the Play Store an
- * installer's rights over every app.
+ * Whether the installer answer may be faked for this caller. The user-app answer names the Play
+ * Store as installer, so it is not faked for the Play Store itself: the package manager asks these
+ * same methods whether the caller is the installer (silent uninstall, installer of record), and the
+ * faked answer gave the Play Store an installer's rights over every user app. The system-app
+ * answer names no installer and stays faked.
  */
 @PublishedApi
-internal fun installerMayBeFakedFor(caller: String) = caller != VENDING_PACKAGE_NAME
+internal fun installerMayBeFakedFor(caller: String, isHide: Int) =
+    isHide != Constants.FAKE_INSTALLATION_SOURCE_USER || caller != VENDING_PACKAGE_NAME
