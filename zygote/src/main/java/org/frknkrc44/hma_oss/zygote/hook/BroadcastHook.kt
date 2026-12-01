@@ -1,23 +1,11 @@
 package org.frknkrc44.hma_oss.zygote.hook
 
-import android.content.ComponentName
 import android.content.Intent
-import android.os.Build
-import com.v7878.unsafe.invoke.EmulatedStackFrame
-import icu.nullptr.hidemyapplist.common.Utils.generateRandomHex
-import org.frknkrc44.hma_oss.common.BuildConfig
-import org.frknkrc44.hma_oss.zygote.service.ReturnValue
-import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.dumpArgs
-import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
-import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getObjectField
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.setArgument
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTION_USB_STATE
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTIVITY_MANAGER_SERVICE_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_CONTROLLER_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_PROCESS_QUEUE_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_QUEUE_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_QUEUE_IMPL_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.USB_FUNCTION_ADB
 
 class BroadcastHook : IFrameworkHook {
@@ -25,37 +13,10 @@ class BroadcastHook : IFrameworkHook {
 
     override fun load() {
         hooker.apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                hookBefore(
-                    BROADCAST_PROCESS_QUEUE_CLASS,
-                    "enqueueOutgoingBroadcast",
-                    hook = ::enqueueBroadcastLocked,
-                )
-
-                hookBefore(
-                    BROADCAST_PROCESS_QUEUE_CLASS,
-                    "enqueueOrReplaceBroadcast",
-                    hook = ::enqueueBroadcastLocked,
-                )
-            } else {
-                val targetClass = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    BROADCAST_QUEUE_CLASS
-                } else {
-                    BROADCAST_QUEUE_IMPL_CLASS
-                }
-
-                hookBefore(
-                    targetClass,
-                    "enqueueParallelBroadcastLocked",
-                    hook = ::enqueueBroadcastLocked,
-                )
-
-                hookBefore(
-                    targetClass,
-                    "enqueueOrderedBroadcastLocked",
-                    hook = ::enqueueBroadcastLocked,
-                )
-            }
+            // Broadcasts to a hidden receiver are not rewritten: pointing the record's intent at a
+            // made-up package did not stop the delivery (the queues put the receiver's component
+            // back and skip nothing by package) and showed the module's package name to the
+            // receiver and in the sender's ordered result.
 
             // replace USB state receiver
             hookBefore(
@@ -69,37 +30,6 @@ class BroadcastHook : IFrameworkHook {
                 // UsbDeviceManager keeps it to compare the next USB state with
                 changeUsbStateBroadcast(args[index] as Intent)?.let { frame.setArgument(index, it) }
             }
-        }
-    }
-
-    private fun enqueueBroadcastLocked(
-        methodName: String,
-        frame: EmulatedStackFrame,
-        @Suppress("unused") returnValue: ReturnValue,
-    ) {
-        val record = frame.getArgument(1) ?: return
-        val caller = getObjectField(record, "callerPackage") as? String ?: return
-        val component = getObjectField(record, "targetComp") as? ComponentName ?: return
-        val targetApp = component.packageName
-
-        if (service.shouldHideActivityLaunch(caller, targetApp)) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM &&
-                methodName == "enqueueOrderedBroadcastLocked") {
-                // ignore the broadcasts for replacement if they have no receivers
-                val receivers = runCatching {
-                    getObjectField(record, "receivers") as? List<*>
-                }.getOrNull()
-                if (receivers.isNullOrEmpty()) return
-            }
-
-            logD(TAG) { "@$methodName: insecure query from $caller, target: $component" }
-
-            (getObjectField(record, "intent") as Intent).apply {
-                this.component = null
-                this.`package` = "${BuildConfig.APP_PACKAGE_NAME}.${generateRandomHex(4)}"
-            }
-
-            service.increaseALFilterCount(caller)
         }
     }
 
