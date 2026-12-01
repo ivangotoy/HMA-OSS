@@ -42,7 +42,7 @@ class AccessibilityHook : IFrameworkHook {
             ) { _, frame, returnValue ->
                 // a client living in system_server is its own AccessibilityManager, which may connect
                 // while it serves an app: answering 0 there would leave it unregistered for good
-                if ((frame.getArgument(1) as? IInterface)?.asBinder() is Binder) return@hookBefore
+                if (isLocalClient(frame.getArgument(1))) return@hookBefore
 
                 val callingApps = ServiceUtils.getPackagesForUidLocal(pms)
                 if (callingApps.isEmpty()) return@hookBefore
@@ -58,3 +58,6 @@ class AccessibilityHook : IFrameworkHook {
     private fun callerIsSpoofed(caller: String) =
         getEnabledSettingsPresets(caller).contains(AccessibilityPreset.NAME)
 }
+
+/** A client that is a local binder lives in system_server: it is system_server's own manager. */
+internal fun isLocalClient(client: Any?) = (client as? IInterface)?.asBinder() is Binder
