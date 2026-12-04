@@ -23,11 +23,6 @@ class ContentProviderHook : IFrameworkHook {
     override val TAG = "ContentProviderHook"
 
     private companion object {
-        val ARG_SEL_REGEX = Regex("""(?i)(?<![\w.$])(\w+)\s*==?\s*\?""")
-        val LITERAL_SEL_REGEX = Regex(
-        """(?i)(?<![\w.$])(\w+)\s*==?\s*(?:'((?:[^']|'')*)'|"((?:[^"]|"")*)")"""
-        )
-
         // keys used between hook stages
         const val AUTHORITY_NAME = "settings"
         const val KEY_ID = "_id"
@@ -359,70 +354,34 @@ class ContentProviderHook : IFrameworkHook {
 
         return ServiceUtils.getPackagesForUidLocal(pms, callingUid)
     }
+}
 
-    // SQLite killed my mind after that line
-    private fun findNameMatchFromArgs(selection: String, args: Array<String>): String? {
-        val selectionMod = fixSelectionQuery(selection)
-        val matches = ARG_SEL_REGEX.findAll(selectionMod).toList()
-        if (matches.isNotEmpty()) {
-            val out = LinkedHashMap<String, String>()
-            for (m in matches) {
-                val col = m.groupValues[1].lowercase()
-                val idx = selectionMod.substring(0, m.range.first + m.value.indexOf('?')).count { it == '?' }
-                if (idx in args.indices) out[col] = args[idx]
-            }
-            out[KEY_NAME]?.let { return it }
-        }
+/** The where clauses SettingsProvider takes for a single setting (SettingsProvider.Arguments). */
+private val WHERE_NAME_ARG = Regex("""[\s]*name[\s]*=[\s]*\?[\s]*""")
+private val WHERE_NAME_ARG_IN_BRACKETS = Regex("""[\s]*\([\s]*name[\s]*=[\s]*\?[\s]*\)[\s]*""")
+private val WHERE_NAME_LITERAL = Regex("""[\s]*name[\s]*=[\s]*['"].*['"][\s]*""")
+private val WHERE_NAME_LITERAL_IN_BRACKETS = Regex("""[\s]*\([\s]*name[\s]*=[\s]*['"].*['"][\s]*\)[\s]*""")
 
-        var name: String? = null
-        for (m in LITERAL_SEL_REGEX.findAll(selection)) {
-            if (!m.groupValues[1].equals(KEY_NAME, ignoreCase = true)) continue
-            val single = m.groups[2]
-            name = single?.value?.replace("''", "'")
-                ?: m.groups[3]?.value?.replace("\"\"", "\"")
-        }
-
-        return name
+/**
+ * The setting name SettingsProvider reads from a where clause and its arguments: for name=? with
+ * exactly one argument, the argument; for name='...' or name="...", the text between the first and
+ * the last quote character, whatever lies between them. Any other clause names no setting (the
+ * provider rejects it).
+ */
+internal fun findNameMatchFromArgs(selection: String, args: Array<String>): String? {
+    if ((WHERE_NAME_ARG.matches(selection) || WHERE_NAME_ARG_IN_BRACKETS.matches(selection)) &&
+        args.size == 1
+    ) {
+        return args[0]
     }
 
-    private fun fixSelectionQuery(selection: String): String {
-        val builder = StringBuilder()
-        var inQuote = false
-        var i = 0
-        var quote = '\u0000'
-
-        while (i < selection.length) {
-            val chara = selection[i]
-            if (inQuote) {
-                if (chara == quote) {
-                    if (i + 1 < selection.length && selection[i + 1] == quote) {
-                        builder.append("  ")
-                        i += 2
-                    } else {
-                        inQuote = false
-                        builder.append(' ')
-                        i++
-                    }
-                } else {
-                    builder.append(' ')
-                    i++
-                }
-            } else {
-                when (chara) {
-                    '\'', '"' -> {
-                        inQuote = true
-                        quote = chara
-                        builder.append(' ')
-                    }
-                    else -> builder.append(chara)
-                }
-
-                i++
-            }
-        }
-
-        return builder.toString()
+    if (WHERE_NAME_LITERAL.matches(selection) || WHERE_NAME_LITERAL_IN_BRACKETS.matches(selection)) {
+        val start = maxOf(selection.indexOf('\''), selection.indexOf('"')) + 1
+        val end = maxOf(selection.lastIndexOf('\''), selection.lastIndexOf('"'))
+        return if (start <= end) selection.substring(start, end) else null
     }
+
+    return null
 }
 
 /** The lowest _id of a settings row the hook makes up for a setting that does not exist. */

@@ -29,4 +29,51 @@ class ContentProviderHookTest {
     fun syntheticRowIsNotPreservedInRestoreLikeTheProviderRows() {
         assertEquals("false", syntheticSettingCell("is_preserved_in_restore"))
     }
+
+    private fun nameOf(where: String, vararg args: String) = findNameMatchFromArgs(where, arrayOf(*args))
+
+    @Test
+    fun namesTheSettingTheProviderReads() {
+        assertEquals(
+            listOf("made_up_a", "made_up_a", "made_up_a", "made_up_a"),
+            listOf(
+                nameOf("name=?", "made_up_a"),
+                nameOf(" ( name = ? ) ", "made_up_a"),
+                nameOf("name='made_up_a'"),
+                nameOf(" (name = \"made_up_a\") "),
+            ),
+        )
+    }
+
+    /** The provider looks up the text from the first to the last quote, which names no spoofed setting. */
+    @Test
+    fun literalNameRunsFromTheFirstToTheLastQuote() {
+        assertEquals(
+            listOf("made_up_a' or name='made_up_b", "made_up_a''b", "made_up_b"),
+            listOf(
+                nameOf("name='made_up_a' or name='made_up_b'"),
+                nameOf("name='made_up_a''b'"),
+                nameOf("name='made_up_a\"made_up_b'"),
+            ),
+        )
+    }
+
+    /** A quoted clause is taken as a literal name even when it holds a placeholder. */
+    @Test
+    fun placeholderInsideALiteralClauseIsNotAnArgument() {
+        assertEquals("made_up_a' or name=?", nameOf("name='made_up_a' or name=?'", "made_up_b"))
+    }
+
+    /** Clauses the provider rejects name no setting. */
+    @Test
+    fun otherClausesNameNoSetting() {
+        assertEquals(
+            listOf<String?>(null, null, null),
+            listOf(
+                nameOf("name=? and value=?", "made_up_a", "made_up_b"),
+                nameOf("NAME='made_up_a'"),
+                nameOf("value='made_up_a'"),
+            ),
+        )
+    }
 }
