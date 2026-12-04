@@ -23,7 +23,6 @@ class ContentProviderHook : IFrameworkHook {
     override val TAG = "ContentProviderHook"
 
     private companion object {
-        const val SYNTHETIC_SETTING_ID_BASE = 2_000_000L
         val ARG_SEL_REGEX = Regex("""(?i)(?<![\w.$])(\w+)\s*==?\s*\?""")
         val LITERAL_SEL_REGEX = Regex(
         """(?i)(?<![\w.$])(\w+)\s*==?\s*(?:'((?:[^']|'')*)'|"((?:[^"]|"")*)")"""
@@ -178,12 +177,12 @@ class ContentProviderHook : IFrameworkHook {
                         val (_, spoofed) = resolveSetting(caller, database, singleName)
                         if (spoofed != null) {
                             val id = if (KEY_ID in names) {
-                                dataHolder.getOrPutSyntheticSettingId(caller, database, singleName) {
-                                    SYNTHETIC_SETTING_ID_BASE + 1 +
-                                            service.getSpoofedSettingNames(caller, database)
-                                                .indexOf(singleName)
-                                                .coerceAtLeast(0)
-                                }
+                                // the table the setting is read from, as the provider serves a moved
+                                // setting from its new table under either name of the table
+                                val idDatabase = getOverriddenDatabaseName(database, singleName)
+                                syntheticSettingIdCell(dataHolder.getOrPutSyntheticSettingId(caller, idDatabase, singleName) {
+                                    syntheticSettingId(service.getSpoofedSettingNames(caller, idDatabase), singleName)
+                                })
                             } else null
 
                             rows.add(names.map { key ->
@@ -191,7 +190,7 @@ class ContentProviderHook : IFrameworkHook {
                                     KEY_NAME -> singleName
                                     KEY_VALUE -> spoofed
                                     KEY_ID -> id
-                                    else -> null
+                                    else -> syntheticSettingCell(key)
                                 }
                             }.toMutableList())
 
@@ -203,25 +202,21 @@ class ContentProviderHook : IFrameworkHook {
                     if (singleName == null && canAppend && !hasSelection) {
                         val idIndex = names.indexOf(KEY_ID)
                         val spoofedNames = service.getSpoofedSettingNames(caller, database)
-                        val baseMax = if (idIndex >= 0)
-                            rows.maxOfOrNull { (it[idIndex] as? Number)?.toLong() ?: 0L }
-                                ?: SYNTHETIC_SETTING_ID_BASE
-                        else 0L
 
                         for (name in spoofedNames) {
                             if (name in seenNames) continue
                             val value = service.getSpoofedSetting(caller, name, database)?.value ?: continue
                             val id = if (idIndex >= 0)
-                                dataHolder.getOrPutSyntheticSettingId(caller, database, name) {
-                                    baseMax + 1 + spoofedNames.indexOf(name)
-                                }
+                                syntheticSettingIdCell(dataHolder.getOrPutSyntheticSettingId(caller, database, name) {
+                                    syntheticSettingId(spoofedNames, name)
+                                })
                             else null
                             rows.add(names.map { key ->
                                 when (key) {
                                     KEY_NAME -> name
                                     KEY_VALUE -> value
                                     KEY_ID -> id
-                                    else -> null
+                                    else -> syntheticSettingCell(key)
                                 }
                             }.toMutableList())
 
@@ -429,3 +424,25 @@ class ContentProviderHook : IFrameworkHook {
         return builder.toString()
     }
 }
+
+/** The lowest _id of a settings row the hook makes up for a setting that does not exist. */
+internal const val SYNTHETIC_SETTING_ID_BASE = 2_000_000L
+
+/**
+ * The _id of the made-up row for [name], by its place among the caller's spoofed names. It is not
+ * taken above the ids of the returned rows: SettingsProvider gives every write the next id of the
+ * table, so a real setting would soon get that id too.
+ */
+internal fun syntheticSettingId(spoofedNames: Collection<String>, name: String): Long =
+    SYNTHETIC_SETTING_ID_BASE + 1 + spoofedNames.indexOf(name).coerceAtLeast(0)
+
+/** The _id cell of a made-up row: SettingsProvider puts the id into its rows as text. */
+internal fun syntheticSettingIdCell(id: Long): Any = id.toString()
+
+/**
+ * A made-up row's cell in a column other than _id, name and value: where SettingsProvider returns
+ * is_preserved_in_restore, it writes it as text ("true" or "false"); a setting that was never
+ * restored is not preserved.
+ */
+internal fun syntheticSettingCell(column: String): Any? =
+    if (column == "is_preserved_in_restore") "false" else null
