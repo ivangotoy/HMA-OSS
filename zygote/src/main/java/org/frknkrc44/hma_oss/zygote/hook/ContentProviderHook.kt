@@ -73,20 +73,7 @@ class ContentProviderHook : IFrameworkHook {
                         else -> null
                     }
 
-                    val hasSelection = args[uriIdx + 2].let {
-                        (
-                                // bundle check (everything in one place)
-                                it is Bundle && listOf(
-                                    ContentResolver.QUERY_ARG_SQL_SELECTION,
-                                    ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
-                                    ContentResolver.QUERY_ARG_LIMIT,
-                                    ContentResolver.QUERY_ARG_OFFSET
-                                ).any(it::containsKey)
-                        ) || (
-                                // string check for selection
-                                !(it as? String).isNullOrEmpty()
-                        )
-                    }
+                    val hasSelection = selectsSettingsRows(args[uriIdx + 2])
 
                     val singleName = if (segments.size >= 2) {
                         segments[1]
@@ -382,6 +369,18 @@ internal fun findNameMatchFromArgs(selection: String, args: Array<String>): Stri
     }
 
     return null
+}
+
+/**
+ * Whether the selection argument of a settings query (a Bundle of query args, or the where clause)
+ * narrows the rows. SettingsProvider is given only the where clause and its arguments out of the
+ * Bundle (ContentProvider.query) and lists the whole table when both are null, whatever else the
+ * Bundle holds, such as a limit or an offset.
+ */
+internal fun selectsSettingsRows(selection: Any?): Boolean = when (selection) {
+    is Bundle -> selection.getString(ContentResolver.QUERY_ARG_SQL_SELECTION) != null ||
+            selection.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS) != null
+    else -> !(selection as? String).isNullOrEmpty()
 }
 
 /** The lowest _id of a settings row the hook makes up for a setting that does not exist. */

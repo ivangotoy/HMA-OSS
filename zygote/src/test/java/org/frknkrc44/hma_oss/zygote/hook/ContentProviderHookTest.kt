@@ -1,5 +1,7 @@
 package org.frknkrc44.hma_oss.zygote.hook
 
+import android.content.ContentResolver
+import android.os.Bundle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -62,6 +64,39 @@ class ContentProviderHookTest {
     @Test
     fun placeholderInsideALiteralClauseIsNotAnArgument() {
         assertEquals("made_up_a' or name=?", nameOf("name='made_up_a' or name=?'", "made_up_b"))
+    }
+
+    private fun queryArgs(fill: Bundle.() -> Unit) = Bundle().apply(fill)
+
+    /** The provider lists the whole table for these, so the spoofed settings belong in the listing. */
+    @Test
+    fun queryArgsWithoutAWhereClauseListTheTable() {
+        assertEquals(
+            listOf(false, false, false, false),
+            listOf(
+                selectsSettingsRows(null),
+                selectsSettingsRows(queryArgs {}),
+                selectsSettingsRows(queryArgs {
+                    putInt(ContentResolver.QUERY_ARG_LIMIT, 5)
+                    putInt(ContentResolver.QUERY_ARG_OFFSET, 1)
+                }),
+                selectsSettingsRows(queryArgs { putString(ContentResolver.QUERY_ARG_SQL_SELECTION, null) }),
+            ),
+        )
+    }
+
+    @Test
+    fun queryArgsWithAWhereClauseSelectRows() {
+        assertEquals(
+            listOf(true, true, true),
+            listOf(
+                selectsSettingsRows(queryArgs { putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "name=?") }),
+                selectsSettingsRows(queryArgs {
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("made_up_a"))
+                }),
+                selectsSettingsRows("name='made_up_a'"),
+            ),
+        )
     }
 
     /** Clauses the provider rejects name no setting. */
