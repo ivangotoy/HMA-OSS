@@ -51,7 +51,7 @@ run_build() {
         bash -c 'set -euo pipefail; git() { printf "%s\\n" "$*" >> "$STUB_LOG.git"; }; . "$1"; build' _ "$CONF") > "$W/build.out" 2>&1
 }
 
-# H1: secrets are owner-only while Gradle runs and gone after the build shell exits
+# secrets are owner-only while Gradle runs and gone after the build shell exits
 make_work ok; run_build; rc=$?
 check "build: exit 0" [ "$rc" = 0 ]
 check "build: module.zip in OUT" [ -f "$W/out/module.zip" ]
@@ -61,7 +61,7 @@ check "build: local.properties removed after success" [ ! -e "$W/local.propertie
 check "build: update URL points at the forge feed" \
     grep -qF '"https://forge.example.invalid/owner/HMA-OSS/raw/branch/main/.forgejo/app-update.json"' "$W/$CONSTS"
 
-# U8: a release build is never classed as a test build, whatever the abbreviated hash length
+# a release build is never classed as a test build, whatever the abbreviated hash length
 check "build: isTestBuild length clause replaced" grep -qx '    false' "$W/$COMMON"
 check "build: no 8-character clause left" sh -c '! grep -qF "last().length == 8" "$1"' _ "$W/$COMMON"
 check "build: rest of isTestBuild unchanged" sh -c 'grep -qxF "    name.count { it == '"'"'+'"'"' } > 0 ||" "$1"' _ "$W/$COMMON"
@@ -76,7 +76,7 @@ check "failed gradle step: build fails" [ "$rc" != 0 ]
 check "failed gradle step: key.jks removed" [ ! -e "$W/home/key.jks" ]
 check "failed gradle step: local.properties removed" [ ! -e "$W/local.properties" ]
 
-# H2: local.properties is read by java.util.Properties; plain secrets give the same bytes as before
+# local.properties is read by java.util.Properties; plain secrets give the same bytes as before
 check "plain secrets: local.properties bytes unchanged" cmp -s "$SCRATCH/ok/gradle.log.props" \
     <(printf 'storePassword=%s\nkeyAlias=%s\nkeyPassword=%s\nfileDir=%s\n' storepw1 alias1 keypw1 "$SCRATCH/ok/home/key.jks")
 make_work esc
@@ -116,7 +116,7 @@ check "edge blanks: build exit 0" [ "$rc" = 0 ]
 check "edge blanks: same values as plain secrets" cmp -s "$W/gradle.log.props" \
     <(printf 'storePassword=%s\nkeyAlias=%s\nkeyPassword=%s\nfileDir=%s\n' storepw1 alias1 keypw1 "$W/home/key.jks")
 
-# H3: the feed URL must be a plain https URL before it reaches sed and the Kotlin source
+# the feed URL must be a plain https URL before it reaches sed and the Kotlin source
 make_work port; T_SERVER=https://forge.example.invalid:3000/sub run_build; rc=$?
 check "server URL with port and path: accepted" [ "$rc" = 0 ]
 check "server URL with port and path: feed URL" \
@@ -132,7 +132,7 @@ for bad in 'S=http://forge.example.invalid' 'S=https://forge.example.invalid/a|b
     check "refused: ${bad#?=}: no secrets written" [ ! -e "$W/home/key.jks" ]
 done
 
-# H4: release_files writes the in-app update feed as complete JSON with a final newline
+# release_files writes the in-app update feed as complete JSON with a final newline
 W="$SCRATCH/feed"; mkdir -p "$W/.forgejo"
 (cd "$W" && BUILT_VERSION=main-0123abc VERSION=main-0123abc-ci7 BODY="$(printf 'line one\nsha256 "x"')" \
     ZIP_URL=https://forge.example.invalid/owner/HMA-OSS/releases/download/vmain-0123abc-ci7/m.zip \
@@ -142,7 +142,7 @@ check "release_files: feed content" cmp -s "$W/.forgejo/app-update.json" <(print
     '  "tag_name": "main-0123abc",' '  "name": "HMA-OSS main-0123abc-ci7",' '  "body": "line one\nsha256 \"x\"",' \
     '  "html_url": "https://forge.example.invalid/owner/HMA-OSS/releases/download/vmain-0123abc-ci7/m.zip"' '}')
 
-# N1: the workflow's build step runs the dispatched commit's module-ci.sh, even when main has moved on
+# the workflow's build step runs the dispatched commit's module-ci.sh, even when main has moved on
 # since the dispatch. Its run block is taken from the workflow under test and run against a local fixture
 # "forge" whose main has a newer commit with a different module-ci.sh.
 if command -v git >/dev/null 2>&1; then
@@ -185,13 +185,13 @@ fi
 # module scripts (run by the root manager's sh): stubs for pm, am and ui_print
 ASSETS="$ROOT/zygote/src/main/assets"
 
-# U4: a failed fresh install names user 0
+# a failed fresh install names user 0
 out="$(sh -c 'ui_print() { echo "$*"; }
 pm() { case "$1" in install) return 1 ;; esac; return 0; }
 MODPATH=/made/up; . "$1"' _ "$ASSETS/customize.d/35-install-manager-app.sh" 2>&1)"
 check "35-install: failed fresh install names user 0" grep -qxF '! Cannot install the manager app for user 0' <<< "$out"
 
-# U5: action.sh launches the manager only when it is installed
+# action.sh launches the manager only when it is installed
 M="$SCRATCH/mod"; mkdir -p "$M/bin"
 cp "$ASSETS/action.sh" "$M/action.sh"; printf ':\n' > "$M/update_desc.sh"
 cat > "$M/bin/pm" <<'EOF'
@@ -217,7 +217,7 @@ STUB_PRESENT=1 action; rc=$?
 check "action: already installed: exit 0" [ "$rc" = 0 ]
 check "action: already installed: launched, no install" sh -c '! grep -q "^pm install" "$1" && grep -q "^am start" "$1"' _ "$M/log"
 
-# J37: hmaoss.sh (boot-completed) resets module.prop from module.prop.bak by renaming a full copy over
+# hmaoss.sh (boot-completed) resets module.prop from module.prop.bak by renaming a full copy over
 # it: a copy in place leaves an empty or partial module.prop for the root manager if the boot is cut
 # short during the write
 HM="$SCRATCH/hmaoss"; mkdir -p "$HM/mod"
@@ -232,7 +232,7 @@ check "hmaoss: module.prop reset from module.prop.bak" cmp -s "$HM/mod/module.pr
 check "hmaoss: module.prop replaced by a rename, not rewritten in place" [ "$(stat -c %i "$HM/mod/module.prop")" != "$ino" ]
 check "hmaoss: no temp file left" [ ! -e "$HM/mod/module.prop.tmp" ]
 
-# M1: module-ci.sh build mode hands the signing secrets to the build user as environment, never as
+# module-ci.sh build mode hands the signing secrets to the build user as environment, never as
 # argv. Build mode chowns the tree, drops to uid 1000 and then runs `kill -9 -1` as uid 1000, so this
 # runs only when asked for (MODULE_CI_BUILD_TEST=1), as root, inside a container.
 if [ -n "${MODULE_CI_BUILD_TEST:-}" ] && [ "$(id -u)" = 0 ] && [ -f /.dockerenv ]; then
@@ -324,7 +324,7 @@ else
     echo "SKIP module-ci.sh build mode: needs MODULE_CI_BUILD_TEST=1, root and a container"
 fi
 
-# F32: module-ci.sh release cleanup deletes only a release the forge still reports as a draft. The
+# module-ci.sh release cleanup deletes only a release the forge still reports as a draft. The
 # publish PATCH may be applied by the forge while its reply is lost; deleting on "PUBLISHED != 1" alone
 # then removes a published release. Real: log/die/jget/api/cleanup and the publish statements
 # (REQ= .. PUBLISHED=1) cut from module-ci.sh; stubbed: curl (fake forge at https://forge.invalid).

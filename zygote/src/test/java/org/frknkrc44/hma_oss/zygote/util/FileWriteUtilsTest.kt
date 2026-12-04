@@ -12,7 +12,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 
-/** J1 (b30093a): service files are replaced by a complete temp file renamed over them. */
+/** Service files are replaced by a complete temp file renamed over them. */
 class FileWriteUtilsTest {
     @get:Rule
     val tmp = TemporaryFolder()

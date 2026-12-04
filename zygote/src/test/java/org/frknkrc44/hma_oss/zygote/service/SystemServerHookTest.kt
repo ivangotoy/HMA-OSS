@@ -7,7 +7,7 @@ import org.junit.Test
 import java.util.Collections
 
 /**
- * K1: a failed package manager lookup in the init thread stays inside that thread's error
+ * A failed package manager lookup in the init thread stays inside that thread's error
  * handling instead of escaping it as an uncaught exception. The test-source ServiceManager
  * stand-in returns a binder that is no IPackageManager and records the thread that looked it up
  * (reached by reflection, so this file compiles against the stub module alone).

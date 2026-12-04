@@ -3,7 +3,7 @@ package icu.nullptr.hidemyapplist.ui.adapter
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** J18 (02b297a): the level of a log line is the level, whatever the message holds. */
+/** The level of a log line is the level, whatever the message holds. */
 class LogAdapterTest {
     @Test
     fun messageThatLooksLikeALogHeaderDoesNotBecomePartOfTheLevel() {

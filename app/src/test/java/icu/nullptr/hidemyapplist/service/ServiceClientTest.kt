@@ -7,7 +7,7 @@ import org.junit.Before
 import org.junit.Test
 import java.lang.reflect.Proxy
 
-/** J22 (de3db0e): the service binder's death is linked once, not once per hand-over. */
+/** The service binder's death is linked once, not once per hand-over. */
 class ServiceClientTest {
     private class FakeBinder {
         var linked = 0

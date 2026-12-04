@@ -7,7 +7,7 @@ import org.frknkrc44.hma_oss.withObserverList
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** J27 (3c1df5c): after a re-sort every row that now shows another app is refreshed. */
+/** After a re-sort every row that now shows another app is refreshed. */
 class StatAdapterTest {
     private fun count(n: Int) = FilterHolder.FilterCount(packageManagerCount = n)
 

@@ -7,7 +7,7 @@ import org.frknkrc44.hma_oss.withObserverList
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** J28 (a14bb68): editing a setting replaces the entry it started from. */
+/** Editing a setting replaces the entry it started from. */
 class SettingsTemplateInnerFragmentTest {
     private fun setDelegate(target: Any, name: String, value: Any) {
         target.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }.set(target, lazyOf(value))

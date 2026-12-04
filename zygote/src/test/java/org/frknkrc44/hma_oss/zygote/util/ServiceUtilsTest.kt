@@ -3,7 +3,7 @@ package org.frknkrc44.hma_oss.zygote.util
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** J34 (b113871): a rethrown original exception does not show the reflective call of the hook. */
+/** A rethrown original exception does not show the reflective call of the hook. */
 class ServiceUtilsTest {
     @Test
     fun clearStackTracesDropsTheReflectiveCallFrame() {

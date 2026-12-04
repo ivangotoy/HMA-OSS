@@ -46,7 +46,7 @@ class AppPresetsTest {
         this.flags = flags
     }
 
-    // J10 (a5a7248): the boot reload over the cache forgets apps that are no longer installed
+    // the boot reload over the cache forgets apps that are no longer installed
     @Test
     fun bootReloadDropsRemovedAppsFromTheKnownList() {
         val presets = newPresets()
@@ -57,7 +57,7 @@ class AppPresetsTest {
         assertEquals(setOf("com.example.kept"), presets.exportCache().allAppsList)
     }
 
-    // J11 (34b579a): an update of an app already in a preset is still checked for a GMS connection
+    // an update of an app already in a preset is still checked for a GMS connection
     @Test
     fun packageAlreadyInAPresetIsStillCheckedForGms() {
         val presets = newPresets()
@@ -70,7 +70,7 @@ class AppPresetsTest {
         assertTrue(RiskyPackageUtils.instance.appHasGMSConnection(pkg, true))
     }
 
-    // J12 (f01bf17): a system app never joins the accessibility preset on a package event
+    // a system app never joins the accessibility preset on a package event
     @Test
     fun systemAppIsKeptOutOfTheAccessibilityPresetOnPackageEvents() {
         val presets = newPresets()
@@ -85,7 +85,7 @@ class AppPresetsTest {
         assertFalse(presets.containsPackage(AccessibilityAppsPreset.NAME, pkg))
     }
 
-    // control for J12: the same manifest from a user app does join the preset
+    // control for the case above: the same manifest from a user app does join the preset
     @Test
     fun userAppWithAnAccessibilityServiceJoinsThePreset() {
         val presets = newPresets()
