@@ -15,8 +15,8 @@ class SyncManagerHook : IFrameworkHook {
             // with the calling identity cleared, where the caller can no longer be told apart. When
             // getSyncAdapterTypes reaches getSyncAdapterTypesAsUser through the hook, the outer pass
             // gets the filtered array and removes nothing more.
-            for (name in arrayOf("getSyncAdapterTypes", "getSyncAdapterTypesAsUser")) hookAfter(
-                CONTENT_SERVICE_CLASS,
+            for (name in SYNC_ADAPTER_TYPES_METHODS) hookAfter(
+                SYNC_ADAPTER_TYPES_CLASS,
                 name,
             ) { methodName, _, hookData ->
                 val caller = getPackagesForUidLocal(pms).firstOrNull {
@@ -41,3 +41,7 @@ class SyncManagerHook : IFrameworkHook {
         }
     }
 }
+
+/** The class and methods the sync adapter types are filtered at (see the comment in load). */
+internal const val SYNC_ADAPTER_TYPES_CLASS = CONTENT_SERVICE_CLASS
+internal val SYNC_ADAPTER_TYPES_METHODS = arrayOf("getSyncAdapterTypes", "getSyncAdapterTypesAsUser")
