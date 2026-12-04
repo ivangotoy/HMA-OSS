@@ -45,6 +45,20 @@ class BroadcastHook : IFrameworkHook {
                     "enqueueOrderedBroadcastLocked",
                     hook = ::enqueueBroadcastLocked,
                 )
+
+                // with FLAG_RECEIVER_REPLACE_PENDING a record takes the place of an equal queued
+                // one through these, without passing the enqueue methods above
+                hookBefore(
+                    targetClass,
+                    "replaceParallelBroadcastLocked",
+                    hook = ::enqueueBroadcastLocked,
+                )
+
+                hookBefore(
+                    targetClass,
+                    "replaceOrderedBroadcastLocked",
+                    hook = ::enqueueBroadcastLocked,
+                )
             }
 
             // replace USB state receiver
