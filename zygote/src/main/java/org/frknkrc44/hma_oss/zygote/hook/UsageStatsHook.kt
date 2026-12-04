@@ -215,26 +215,27 @@ class UsageStatsHook : IFrameworkHook {
         } else {
             emptyList()
         }
-        val filtered = eventsList.filterTo(mutableListOf()) {
-            !service.shouldHide(caller, it.packageName) && !(includeTaskRoots &&
-                    service.shouldHide(caller, taskRootFields[0].get(it) as? String))
+        val taskRootPackageOf: ((UsageEvents.Event) -> String?)? = if (includeTaskRoots) {
+            { taskRootFields[0].get(it) as? String }
+        } else {
+            null
+        }
+        val filtered = keptUsageEvents(eventsList, { it.packageName }, taskRootPackageOf) {
+            service.shouldHide(caller, it)
         }
 
         val count = eventsList.size - filtered.size
         if (count > 0) {
             // a new object, not a new list in the old one: its event count and the string pool sent
             // with the events have to match the kept events (every string they reference, no other)
-            val pool = sortedSetOf<String>()
-            filtered.forEach { event ->
-                event.packageName?.let(pool::add)
-                event.className?.let(pool::add)
-                taskRootFields.forEach { field -> (field.get(event) as? String)?.let(pool::add) }
+            val pool = usageEventsStringPool(filtered) { event ->
+                listOf(event.packageName, event.className) + taskRootFields.map { it.get(event) as? String }
             }
             val rebuilt = UsageEvents::class.java.getConstructor(
                 List::class.java,
                 Array<String>::class.java,
                 Boolean::class.javaPrimitiveType,
-            ).newInstance(filtered, pool.toTypedArray(), includeTaskRoots)
+            ).newInstance(filtered, pool, includeTaskRoots)
 
             val last = lastFilteredApp.getAndSet(caller)
             if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
@@ -245,4 +246,24 @@ class UsageStatsHook : IFrameworkHook {
             hookData.result = rebuilt
         }
     }
+}
+
+/**
+ * The events a caller is sent: an event is dropped when its package is hidden, or, when the service
+ * included task roots ([taskRootPackageOf] not null), when its task root package is.
+ */
+internal inline fun <E> keptUsageEvents(
+    events: List<E>,
+    packageOf: (E) -> String?,
+    noinline taskRootPackageOf: ((E) -> String?)?,
+    isHidden: (String?) -> Boolean,
+): MutableList<E> = events.filterTo(mutableListOf()) {
+    !isHidden(packageOf(it)) && !(taskRootPackageOf != null && isHidden(taskRootPackageOf(it)))
+}
+
+/** The string pool sent with the kept events: every string they reference and no other, sorted. */
+internal inline fun <E> usageEventsStringPool(kept: List<E>, stringsOf: (E) -> List<String?>): Array<String> {
+    val pool = sortedSetOf<String>()
+    kept.forEach { event -> stringsOf(event).forEach { it?.let(pool::add) } }
+    return pool.toTypedArray()
 }
