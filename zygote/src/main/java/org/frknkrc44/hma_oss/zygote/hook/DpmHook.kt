@@ -86,7 +86,7 @@ class DpmHook : IFrameworkHook {
     ) = applyDPMPackageHiding(
         methodName,
         hookData
-    ) { (hookData.result as? ComponentName)?.packageName }
+    ) { ownerReplyPackage(hookData.result) }
 
     private inline fun applyDPMPackageHiding(
         methodName: String,
@@ -121,17 +121,18 @@ class DpmHook : IFrameworkHook {
             dataHolder.putShouldHideUidCache(callingUid, caller, targetApp)
         }
     }
-
-    private companion object {
-        // DevicePolicyManagerService binder methods that return the device or profile owner component
-        // from Owners as it is (getDeviceOwnerComponentOnUser from Android 15, getProfileOwner up to
-        // Android 11, the supervision component, one of the two owners, from Android 11)
-        val OWNER_REPLY_METHODS = arrayOf(
-            "getDeviceOwnerComponent",
-            "getDeviceOwnerComponentOnUser",
-            "getProfileOwnerAsUser",
-            "getProfileOwner",
-            "getProfileOwnerOrDeviceOwnerSupervisionComponent",
-        )
-    }
 }
+
+// DevicePolicyManagerService binder methods that return the device or profile owner component
+// from Owners as it is (getDeviceOwnerComponentOnUser from Android 15, getProfileOwner up to
+// Android 11, the supervision component, one of the two owners, from Android 11)
+internal val OWNER_REPLY_METHODS = arrayOf(
+    "getDeviceOwnerComponent",
+    "getDeviceOwnerComponentOnUser",
+    "getProfileOwnerAsUser",
+    "getProfileOwner",
+    "getProfileOwnerOrDeviceOwnerSupervisionComponent",
+)
+
+/** The app an owner reply names, which decides whether it is hidden; null (no owner) is left as it is. */
+internal fun ownerReplyPackage(reply: Any?): String? = (reply as? ComponentName)?.packageName
