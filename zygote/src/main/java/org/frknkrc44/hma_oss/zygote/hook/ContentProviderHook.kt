@@ -81,19 +81,9 @@ class ContentProviderHook : IFrameworkHook {
                         getNameFromArgs()
                     }
 
-                    val isNoKeysSpecified = projection.isNullOrEmpty()
-                    val hasId = isNoKeysSpecified || KEY_ID in projection
-                    val hasName = isNoKeysSpecified || KEY_NAME in projection
-                    val hasValue = isNoKeysSpecified || KEY_VALUE in projection
-                    if (!hasId && !hasName && !hasValue) {
-                        logD(TAG) { "@spoofSettings QUERY-b invalid query: $caller" }
-
-                        return@hookBefore
-                    }
-
                     hookData.sharedData[SHARED_DATA_CALLER] = caller
                     hookData.sharedData[SHARED_DATA_DATABASE] = segments[0]
-                    hookData.sharedData[SHARED_DATA_ORIG_PROJ] = if (isNoKeysSpecified) null else projection
+                    hookData.sharedData[SHARED_DATA_ORIG_PROJ] = projection
                     hookData.sharedData[SHARED_DATA_SINGLE_NAME] = singleName
                     hookData.sharedData[SHARED_DATA_HAS_SELECTION] = hasSelection
 
@@ -101,13 +91,8 @@ class ContentProviderHook : IFrameworkHook {
                         "@spoofSettings QUERY-b in $caller: $uri, ${projection.contentToString()}"
                     }
 
-                    if (projection != null && (!hasName || !hasValue)) {
-                        val cols = projection.toMutableList()
-
-                        if (!hasName) cols += KEY_NAME
-                        if (!hasValue) cols += KEY_VALUE
-
-                        frame.setArgument(uriIdx + 1, cols.toTypedArray())
+                    if (projection != null) {
+                        frame.setArgument(uriIdx + 1, settingsProviderProjection(projection))
                     }
                 },
                 hookAfter = hookAfter@{ _, _, hookData ->
@@ -180,8 +165,7 @@ class ContentProviderHook : IFrameworkHook {
                         }
                     }
 
-                    val canAppend = names.any { it == KEY_ID || it == KEY_NAME || it == KEY_VALUE }
-                    if (singleName == null && canAppend && !hasSelection) {
+                    if (singleName == null && !hasSelection) {
                         val idIndex = names.indexOf(KEY_ID)
                         val spoofedNames = service.getSpoofedSettingNames(caller, database)
 
@@ -382,6 +366,15 @@ internal fun selectsSettingsRows(selection: Any?): Boolean = when (selection) {
             selection.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS) != null
     else -> !(selection as? String).isNullOrEmpty()
 }
+
+/**
+ * The projection SettingsProvider is asked for: the caller's columns, then name and value where
+ * missing, which the rows are told apart by. The provider returns a row per setting for every
+ * projection it accepts, an empty one or one without name and value included, so each of these
+ * rows is checked and rebuilt in the caller's columns.
+ */
+internal fun settingsProviderProjection(projection: Array<String>): Array<String> =
+    (projection.toList() + listOf("name", "value").filter { it !in projection }).toTypedArray()
 
 /** The lowest _id of a settings row the hook makes up for a setting that does not exist. */
 internal const val SYNTHETIC_SETTING_ID_BASE = 2_000_000L

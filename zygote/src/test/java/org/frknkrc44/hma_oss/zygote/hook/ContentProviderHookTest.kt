@@ -99,6 +99,26 @@ class ContentProviderHookTest {
         )
     }
 
+    private fun asked(vararg projection: String) = settingsProviderProjection(arrayOf(*projection)).toList()
+
+    /** The provider answers these with a row per setting too, so the rows must be told apart by name. */
+    @Test
+    fun projectionsWithoutNameAndValueAskForThem() {
+        assertEquals(
+            listOf(
+                listOf("name", "value"),
+                listOf("is_preserved_in_restore", "name", "value"),
+                listOf("_id", "name", "value"),
+            ),
+            listOf(asked(), asked("is_preserved_in_restore"), asked("_id")),
+        )
+    }
+
+    @Test
+    fun projectionWithNameAndValueIsAskedAsIs() {
+        assertEquals(listOf("value", "_id", "name"), asked("value", "_id", "name"))
+    }
+
     /** Clauses the provider rejects name no setting. */
     @Test
     fun otherClausesNameNoSetting() {
