@@ -4,16 +4,20 @@ import android.content.SyncAdapterType
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackagesForUidLocal
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.callMethod
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.SYNC_MANAGER_CLASS
+import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.CONTENT_SERVICE_CLASS
 
 class SyncManagerHook : IFrameworkHook {
     override val TAG = "SyncManagerHook"
 
     override fun load() {
         hooker.apply {
-            hookAfter(
-                SYNC_MANAGER_CLASS,
-                "getSyncAdapterTypes",
+            // the binder methods, not SyncManager.getSyncAdapterTypes: ContentService calls that one
+            // with the calling identity cleared, where the caller can no longer be told apart. When
+            // getSyncAdapterTypes reaches getSyncAdapterTypesAsUser through the hook, the outer pass
+            // gets the filtered array and removes nothing more.
+            for (name in arrayOf("getSyncAdapterTypes", "getSyncAdapterTypesAsUser")) hookAfter(
+                CONTENT_SERVICE_CLASS,
+                name,
             ) { methodName, _, hookData ->
                 val caller = getPackagesForUidLocal(pms).firstOrNull {
                     service.isHookEnabled(it)
