@@ -241,7 +241,7 @@ class ImmHook : IFrameworkHook {
 
                 return ReplacementItem(
                     replacementItem.name,
-                    fakeIMInfo.flattenToShortString(),
+                    enabledInputMethodsValue(fakeIMInfo),
                     replacementItem.database,
                 )
             }
@@ -339,3 +339,9 @@ internal val ENABLED_SUBTYPE_LIST_METHODS = arrayOf(
     "getEnabledInputMethodSubtypeList",
     "getEnabledInputMethodSubtypeListInternal",
 )
+
+/**
+ * The spoofed enabled_input_methods value for a keyboard: its input method id, which the platform
+ * builds with flattenToShortString (InputMethodInfo.getId) and writes to the setting in that form.
+ */
+internal fun enabledInputMethodsValue(component: ComponentName): String = component.flattenToShortString()
