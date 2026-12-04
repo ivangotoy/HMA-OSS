@@ -29,6 +29,8 @@ object ZygoteConstants {
     const val BROADCAST_QUEUE_CLASS = "com.android.server.am.BroadcastQueue"
     const val BROADCAST_QUEUE_IMPL_CLASS = "com.android.server.am.BroadcastQueueImpl"
     const val BROADCAST_PROCESS_QUEUE_CLASS = "com.android.server.am.BroadcastProcessQueue"
+    const val BROADCAST_SKIP_POLICY_CLASS = "com.android.server.am.BroadcastSkipPolicy"
+    const val BROADCAST_RECORD_CLASS = "com.android.server.am.BroadcastRecord"
     const val USAGE_STATS_BINDER_SERVICE_CLASS = $$"com.android.server.usage.UsageStatsService$BinderService"
     const val PERMISSION_MANAGER_SERVICE_CLASS = "com.android.server.pm.permission.PermissionManagerService"
     const val DEVICE_POLICY_MANAGER_CLASS = "com.android.server.devicepolicy.DevicePolicyManagerService"
