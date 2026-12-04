@@ -146,7 +146,7 @@ class ContentProviderHook : IFrameworkHook {
                             val id = if (KEY_ID in names) {
                                 // the table the setting is read from, as the provider serves a moved
                                 // setting from its new table under either name of the table
-                                val idDatabase = getOverriddenDatabaseName(database, singleName)
+                                val idDatabase = syntheticSettingIdTable(database, singleName, ::getOverriddenDatabaseName)
                                 syntheticSettingIdCell(dataHolder.getOrPutSyntheticSettingId(caller, idDatabase, singleName) {
                                     syntheticSettingId(service.getSpoofedSettingNames(caller, idDatabase), singleName)
                                 })
@@ -386,6 +386,17 @@ internal const val SYNTHETIC_SETTING_ID_BASE = 2_000_000L
  */
 internal fun syntheticSettingId(spoofedNames: Collection<String>, name: String): Long =
     SYNTHETIC_SETTING_ID_BASE + 1 + spoofedNames.indexOf(name).coerceAtLeast(0)
+
+/**
+ * The table a made-up row's _id is kept and counted in: the table the provider reads the setting
+ * from ([overriddenDatabase], the moved-settings lookup), so a moved setting gets one id through
+ * either name of its table.
+ */
+internal fun syntheticSettingIdTable(
+    database: String,
+    name: String,
+    overriddenDatabase: (String, String) -> String,
+): String = overriddenDatabase(database, name)
 
 /** The _id cell of a made-up row: SettingsProvider puts the id into its rows as text. */
 internal fun syntheticSettingIdCell(id: Long): Any = id.toString()

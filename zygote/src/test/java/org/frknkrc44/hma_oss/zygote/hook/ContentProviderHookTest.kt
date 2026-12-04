@@ -131,4 +131,23 @@ class ContentProviderHookTest {
             ),
         )
     }
+
+    /** A setting moved from secure to global is read from global through either table name. */
+    @Test
+    fun movedSettingGetsOneIdThroughEitherTable() {
+        val moved = "made_up_moved"
+        val overridden = { database: String, name: String -> if (name == moved) "global" else database }
+        val namesOf = mapOf(
+            "secure" to linkedSetOf("made_up_first", "made_up_second"),
+            "global" to linkedSetOf(moved),
+        )
+        val idThrough = { database: String ->
+            val table = syntheticSettingIdTable(database, moved, overridden)
+            table to syntheticSettingId(namesOf.getValue(table), moved)
+        }
+
+        assertEquals("global" to 2_000_001L, idThrough("secure"))
+        assertEquals(idThrough("global"), idThrough("secure"))
+        assertEquals("secure", syntheticSettingIdTable("secure", "made_up_first", overridden))
+    }
 }
