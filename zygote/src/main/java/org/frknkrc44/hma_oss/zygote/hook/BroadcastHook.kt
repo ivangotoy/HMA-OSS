@@ -34,31 +34,13 @@ class BroadcastHook : IFrameworkHook {
                     BROADCAST_QUEUE_IMPL_CLASS
                 }
 
-                hookBefore(
-                    targetClass,
-                    "enqueueParallelBroadcastLocked",
-                    hook = ::enqueueBroadcastLocked,
-                )
-
-                hookBefore(
-                    targetClass,
-                    "enqueueOrderedBroadcastLocked",
-                    hook = ::enqueueBroadcastLocked,
-                )
-
-                // with FLAG_RECEIVER_REPLACE_PENDING a record takes the place of an equal queued
-                // one through these, without passing the enqueue methods above
-                hookBefore(
-                    targetClass,
-                    "replaceParallelBroadcastLocked",
-                    hook = ::enqueueBroadcastLocked,
-                )
-
-                hookBefore(
-                    targetClass,
-                    "replaceOrderedBroadcastLocked",
-                    hook = ::enqueueBroadcastLocked,
-                )
+                for (name in LEGACY_QUEUE_ENTRY_METHODS) {
+                    hookBefore(
+                        targetClass,
+                        name,
+                        hook = ::enqueueBroadcastLocked,
+                    )
+                }
             }
 
             // replace USB state receiver
@@ -108,3 +90,15 @@ class BroadcastHook : IFrameworkHook {
         return Intent(intent).apply { removeExtra(USB_FUNCTION_ADB) }
     }
 }
+
+/**
+ * The legacy queue methods a record enters the queue through: the two enqueue methods and the two
+ * replace methods, through which a record with FLAG_RECEIVER_REPLACE_PENDING takes the place of an
+ * equal queued one without passing the enqueue methods.
+ */
+internal val LEGACY_QUEUE_ENTRY_METHODS = arrayOf(
+    "enqueueParallelBroadcastLocked",
+    "enqueueOrderedBroadcastLocked",
+    "replaceParallelBroadcastLocked",
+    "replaceOrderedBroadcastLocked",
+)
