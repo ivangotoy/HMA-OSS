@@ -2,11 +2,13 @@ package org.frknkrc44.hma_oss.zygote.hook
 
 import android.content.ComponentName
 import android.os.Binder
+import com.v7878.unsafe.invoke.EmulatedStackFrame
 import icu.nullptr.hidemyapplist.common.Constants
-import org.frknkrc44.hma_oss.zygote.service.ReturnValue
+import org.frknkrc44.hma_oss.zygote.service.HookData
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logI
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackagesForUidLocal
+import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.DEVICE_POLICY_MANAGER_CLASS
 import java.util.concurrent.atomic.AtomicReference
 
@@ -20,19 +22,32 @@ class DpmHook : IFrameworkHook {
         hooker.apply {
             hookAfter(
                 DEVICE_POLICY_MANAGER_CLASS,
+                "isAdminActive",
+            ) { methodName, frame, hookData ->
+                val result = frame.getArgument(1) as? ComponentName ?: return@hookAfter
+
+                applyDPMPackageHiding(
+                    methodName,
+                    hookData,
+                    false,
+                ) { result.packageName }
+            }
+
+            hookAfter(
+                DEVICE_POLICY_MANAGER_CLASS,
                 "getActiveAdmins",
-            ) { methodName, _, returnValue ->
+            ) { methodName, _, hookData ->
                 val callingUid = Binder.getCallingUid()
                 if (callingUid == Constants.UID_SYSTEM) return@hookAfter
 
                 logD(TAG) { "@$methodName: query received from $callingUid" }
 
-                val result = returnValue.result as? List<ComponentName> ?: return@hookAfter
+                val result = hookData.result as? List<ComponentName> ?: return@hookAfter
 
                 val caller = dataHolder.findCallerByUid(callingUid)
                     ?: getPackagesForUidLocal(pms, callingUid).firstOrNull {
-                    service.isHookEnabled(it)
-                } ?: return@hookAfter
+                        service.isHookEnabled(it)
+                    } ?: return@hookAfter
 
                 val filtered = result.filter { !service.shouldHide(caller, it.packageName) }
 
@@ -41,7 +56,7 @@ class DpmHook : IFrameworkHook {
                     logD(TAG) { "@$methodName: $amount entries filtered for $callingUid ($caller)" }
                     val last = lastDPMApp.getAndSet(caller)
                     if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
-                    returnValue.result = activeAdminsReply(filtered)
+                    hookData.result = filtered.ifEmpty { null }
                     (result - filtered.toSet()).forEach {
                         dataHolder.putShouldHideUidCache(callingUid, caller, it.packageName)
                     }
@@ -55,42 +70,56 @@ class DpmHook : IFrameworkHook {
             // hidden (null) getter value would be dereferenced. A method a release does not have is
             // skipped by the hooker.
             for (name in OWNER_REPLY_METHODS) {
-                hookAfter(DEVICE_POLICY_MANAGER_CLASS, name) { methodName, _, returnValue ->
-                    applyOwnerReplyHiding(methodName, returnValue)
-                }
+                hookAfter(
+                    DEVICE_POLICY_MANAGER_CLASS,
+                    name,
+                    hook = ::applyOwnerComponentHiding,
+                )
             }
         }
     }
 
-    private fun applyOwnerReplyHiding(methodName: String, returnValue: ReturnValue) {
+    private fun applyOwnerComponentHiding(
+        methodName: String,
+        @Suppress("unused") frame: EmulatedStackFrame,
+        hookData: HookData,
+    ) = applyDPMPackageHiding(
+        methodName,
+        hookData
+    ) { (hookData.result as? ComponentName)?.packageName }
+
+    private inline fun applyDPMPackageHiding(
+        methodName: String,
+        hookData: HookData,
+        valueForHiding: Any? = null,
+        getTargetApp: () -> String?,
+    )  {
         val callingUid = Binder.getCallingUid()
         if (callingUid == Constants.UID_SYSTEM) return
 
         logD(TAG) { "@$methodName: query received from $callingUid" }
 
-        val owner = returnValue.result as? ComponentName ?: return
-        returnValue.result = ownerReply(owner, { it.packageName }) { targetApp ->
-            isOwnerHiddenFrom(methodName, callingUid, targetApp)
-        }
-    }
+        val targetApp = getTargetApp() ?: return
 
-    private fun isOwnerHiddenFrom(methodName: String, callingUid: Int, targetApp: String): Boolean {
         if (dataHolder.shouldHideFromUid(callingUid, targetApp) == true) {
+            hookData.result = valueForHiding
             service.increasePMFilterCount(callingUid)
             logD(TAG) { "@$methodName caller cache: $callingUid, target: $targetApp" }
-            return true
+            return
         }
 
         val caller = getPackagesForUidLocal(pms, callingUid).firstOrNull {
             service.shouldHide(it, targetApp)
-        } ?: return false
+        }
 
-        logD(TAG) { "@$methodName: query filtered for $callingUid ($caller)" }
-        val last = lastDPMApp.getAndSet(caller)
-        if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
-        service.increasePMFilterCount(caller)
-        dataHolder.putShouldHideUidCache(callingUid, caller, targetApp)
-        return true
+        if (caller != null) {
+            logD(TAG) { "@$methodName: query filtered for $callingUid ($caller)" }
+            val last = lastDPMApp.getAndSet(caller)
+            if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
+            hookData.result = valueForHiding
+            service.increasePMFilterCount(caller)
+            dataHolder.putShouldHideUidCache(callingUid, caller, targetApp)
+        }
     }
 
     private companion object {
@@ -106,18 +135,3 @@ class DpmHook : IFrameworkHook {
         )
     }
 }
-
-/**
- * An owner reply as the caller may see it: null, the service's own "no owner" reply, when the
- * owner's package is hidden from the caller, else the reply unchanged.
- */
-internal fun <T : Any> ownerReply(owner: T, packageOf: (T) -> String?, isHidden: (String) -> Boolean): T? {
-    val targetApp = packageOf(owner) ?: return owner
-    return if (isHidden(targetApp)) null else owner
-}
-
-/**
- * The getActiveAdmins reply once the hidden admins are taken out. DevicePolicyManagerService answers
- * null, not an empty list, when no admin is active: a list with every admin hidden must read the same.
- */
-internal fun <T> activeAdminsReply(visible: List<T>): List<T>? = visible.ifEmpty { null }

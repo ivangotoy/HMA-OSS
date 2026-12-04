@@ -3,7 +3,9 @@ package org.frknkrc44.hma_oss.zygote.hook
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.pm.ParceledListSlice
 import android.os.Binder
+import android.os.Build
 import android.os.IInterface
+import icu.nullptr.hidemyapplist.common.Utils.getPackageName
 import icu.nullptr.hidemyapplist.common.settings_presets.AccessibilityPreset
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils
@@ -16,10 +18,35 @@ class AccessibilityHook : IFrameworkHook {
 
     override fun load() {
         hooker.apply {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                hookAfter(
+                    ACCESSIBILITY_SERVICE_CLASS,
+                    "getInstalledAccessibilityServiceList",
+                ) { methodName, _, hookData ->
+                    val callingApps = ServiceUtils.getPackagesForUidLocal(pms)
+                    if (callingApps.isEmpty()) return@hookAfter
+
+                    @Suppress("UNCHECKED_CAST")
+                    val returnedList = hookData.result as? List<AccessibilityServiceInfo> ?: return@hookAfter
+
+                    val caller = callingApps.firstOrNull { callerIsSpoofed(it) } ?: return@hookAfter
+
+                    val newList = returnedList.filterNot { accInfo ->
+                        service.shouldHide(caller, accInfo.resolveInfo.getPackageName())
+                    }
+
+                    val count = returnedList.size - newList.size
+                    if (count > 0) {
+                        logD(TAG) { "@$methodName returning filtered list for ${callingApps.contentToString()}" }
+                        hookData.result = newList
+                    }
+                }
+            }
+
             hookBefore(
                 ACCESSIBILITY_SERVICE_CLASS,
                 "getEnabledAccessibilityServiceList",
-            ) { methodName, frame, returnValue ->
+            ) { methodName, frame, hookData ->
                 val callingApps = ServiceUtils.getPackagesForUidLocal(pms)
                 if (callingApps.isEmpty()) return@hookBefore
 
@@ -28,7 +55,7 @@ class AccessibilityHook : IFrameworkHook {
                     logD(TAG) { "@$methodName returning empty list for ${callingApps.contentToString()}" }
 
                     val returnedList = java.util.ArrayList<AccessibilityServiceInfo>()
-                    returnValue.result = if ("Parcel" in frame.returnType.simpleName) {
+                    hookData.result = if ("Parcel" in frame.returnType.simpleName) {
                         ParceledListSlice(returnedList)
                     } else {
                         returnedList
@@ -39,7 +66,7 @@ class AccessibilityHook : IFrameworkHook {
             hookBefore(
                 ACCESSIBILITY_SERVICE_CLASS,
                 "addClient",
-            ) { _, frame, returnValue ->
+            ) { _, frame, hookData ->
                 // a client living in system_server is its own AccessibilityManager, which may connect
                 // while it serves an app: answering 0 there would leave it unregistered for good
                 if (isLocalClient(frame.getArgument(1))) return@hookBefore
@@ -49,7 +76,7 @@ class AccessibilityHook : IFrameworkHook {
 
                 val caller = callingApps.firstOrNull { callerIsSpoofed(it) }
                 if (caller != null) {
-                    returnValue.result = 0L
+                    hookData.result = 0L
                 }
             }
         }

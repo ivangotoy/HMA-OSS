@@ -27,9 +27,12 @@ import icu.nullptr.hidemyapplist.common.Utils.generateRandomString
 import icu.nullptr.hidemyapplist.common.Utils.getInstalledApplicationsCompat
 import icu.nullptr.hidemyapplist.common.Utils.getPackageInfoCompat
 import icu.nullptr.hidemyapplist.common.Utils.isSystemApp
+import icu.nullptr.hidemyapplist.common.settings_presets.BasePreset
+import icu.nullptr.hidemyapplist.common.settings_presets.InputMethodPreset
 import icu.nullptr.hidemyapplist.common.settings_presets.ReplacementItem
 import org.frknkrc44.hma_oss.common.BuildConfig
 import org.frknkrc44.hma_oss.zygote.hook.AccessibilityHook
+import org.frknkrc44.hma_oss.zygote.hook.AccountManagerHook
 import org.frknkrc44.hma_oss.zygote.hook.ActivityHook
 import org.frknkrc44.hma_oss.zygote.hook.AppDataIsolationHook
 import org.frknkrc44.hma_oss.zygote.hook.BroadcastHook
@@ -42,12 +45,14 @@ import org.frknkrc44.hma_oss.zygote.hook.InstallerHookTarget30
 import org.frknkrc44.hma_oss.zygote.hook.InstallerHookTarget33
 import org.frknkrc44.hma_oss.zygote.hook.InstallerHookTarget34
 import org.frknkrc44.hma_oss.zygote.hook.PermissionManagerHook
+import org.frknkrc44.hma_oss.zygote.hook.PmsHookPMN
 import org.frknkrc44.hma_oss.zygote.hook.PmsHookTarget29
 import org.frknkrc44.hma_oss.zygote.hook.PmsHookTarget30
 import org.frknkrc44.hma_oss.zygote.hook.PmsHookTarget31
 import org.frknkrc44.hma_oss.zygote.hook.PmsHookTarget33
 import org.frknkrc44.hma_oss.zygote.hook.PmsHookTarget34
 import org.frknkrc44.hma_oss.zygote.hook.PmsPackageEventsHook
+import org.frknkrc44.hma_oss.zygote.hook.SyncManagerHook
 import org.frknkrc44.hma_oss.zygote.hook.UsageStatsHook
 import org.frknkrc44.hma_oss.zygote.hook.ZygoteHook
 import org.frknkrc44.hma_oss.zygote.util.ActivityManagerUtils
@@ -72,6 +77,7 @@ import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.io.path.Path
 import kotlin.random.Random
+import kotlin.reflect.KClass
 
 class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
 
@@ -338,6 +344,8 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
         frameworkHooks.add(ZygoteHook())
         frameworkHooks.add(UsageStatsHook())
         frameworkHooks.add(DpmHook())
+        frameworkHooks.add(PmsHookPMN())
+        frameworkHooks.add(AccountManagerHook())
 
         // this detection is fixed at QPR2 Beta6, thanks avira for finding this
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
@@ -345,8 +353,21 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
             frameworkHooks.add(PermissionManagerHook())
         }
 
-        frameworkHooks.forEach(IFrameworkHook::loadWithMessage)
-        logI(TAG) { "Hooks installed" }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            frameworkHooks.add(SyncManagerHook())
+        }
+
+        for (hook in frameworkHooks) {
+            if (!hooker.hooksWasCrashed) {
+                hook.loadWithMessage()
+            }
+        }
+
+        if (!hooker.hooksWasCrashed) {
+            logI(TAG) { "Hooks installed" }
+        } else {
+            logE(TAG) { "Hooks was crashed" }
+        }
     }
 
     fun increasePMFilterCount(callingUid: Int?, amount: Int = 1) = dataHolder.increaseFilterCount(
@@ -388,6 +409,21 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
     fun isAppDataIsolationExcluded(packageName: String?) =
         getScope(packageName)?.excludeVoldIsolation ?: false
 
+    fun getConnectedHookResult(
+        preset: BasePreset,
+        caller: String,
+        replacement: ReplacementItem,
+    ): ReplacementItem? {
+        fun byInstance(clazz: KClass<*>) =
+            frameworkHooks.first { clazz.isInstance(it) }
+
+        return when (preset.name) {
+            InputMethodPreset.NAME -> byInstance(ImmHook::class)
+            // TODO: Add more when needed
+            else -> null
+        }?.handleSettings(caller, replacement)
+    }
+
     fun getSpoofedSetting(caller: String?, name: String?, database: String): ReplacementItem? {
         if (caller == null || name == null) return null
 
@@ -410,12 +446,41 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
         if (presets.isNotEmpty()) {
             for (presetName in presets) {
                 val preset = SettingsPresets.instance.getPresetByName(presetName)
-                val replacement = preset?.getSpoofedValue(name)
+                var replacement = preset?.getSpoofedValue(name)
+                if (replacement?.connectToHook == true) {
+                    val hookRepl = getConnectedHookResult(preset!!, caller, replacement)
+
+                    hookRepl?.let { replacement = hookRepl }
+                }
                 if (replacement?.database == database) return replacement
             }
         }
 
         return null
+    }
+
+    fun getSpoofedSettingNames(caller: String?, database: String): List<String> {
+        if (caller == null) return emptyList()
+        val appConfig = getScope(caller) ?: return emptyList()
+        val config = getConfig()
+        val names = LinkedHashSet<String>()
+
+        appConfig.extraSettings.settingsList.forEach {
+            if (it.database == database) names.add(it.name)
+        }
+
+        appConfig.applySettingTemplates.forEach { template ->
+            config.settingsTemplates[template]?.settingsList?.forEach {
+                if (it.database == database) names.add(it.name)
+            }
+        }
+
+        appConfig.applySettingsPresets.forEach { preset ->
+            SettingsPresets.instance.getPresetByName(preset)?.settingsKVPairs?.forEach {
+                if (it.database == database) names.add(it.name)
+            }
+        }
+        return names.toList()
     }
 
     fun isAppInGMSIgnoredPackages(caller: String, query: String) =
@@ -431,6 +496,25 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
         val appConfig = config.scope[caller] ?: return false
 
         return shouldHideInt(caller, query, appConfig, config)
+    }
+
+    fun shouldHideMultiple(caller: String?, vararg queries: String?): Boolean {
+        if (caller == null || queries.isEmpty()) return false
+        if (caller in Constants.packagesShouldNotHide) return false
+        if (caller == BuildConfig.APP_PACKAGE_NAME) return false
+
+        val config = getConfig()
+        val appConfig = config.scope[caller] ?: return false
+
+        for (query in queries) {
+            if (query == null) continue
+            if (caller == query) continue
+            if (query in Constants.packagesShouldNotHide) continue
+
+            if (shouldHideInt(caller, query, appConfig, config)) return true
+        }
+
+        return false
     }
 
     private fun shouldHideInt(

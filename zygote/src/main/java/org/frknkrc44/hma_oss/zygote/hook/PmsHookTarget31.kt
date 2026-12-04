@@ -22,10 +22,10 @@ class PmsHookTarget31 : PmsHookTargetBase() {
             hookBefore(
                 PMS_COMPUTER_TRACKER_CLASS,
                 "getPackageSettingInternal",
-            ) { methodName, frame, returnValue ->
+            ) { methodName, frame, hookData ->
                 applyPackageHiding(
                     methodName,
-                    returnValue,
+                    hookData,
                     { frame.getArgument(2) as? Int },
                     { frame.getArgument(1) as? String },
                     ::getPackagesForUidLocal,
@@ -36,10 +36,10 @@ class PmsHookTarget31 : PmsHookTargetBase() {
             hookAfter(
                 PMS_COMPUTER_TRACKER_CLASS,
                 "getPackageInfoInternal",
-            ) { methodName, frame, returnValue ->
+            ) { methodName, frame, hookData ->
                 applyPackageHiding(
                     methodName,
-                    returnValue,
+                    hookData,
                     { frame.getArgument(4) as? Int },
                     { frame.getArgument(1) as? String },
                     ::getPackagesForUidLocal,
@@ -50,10 +50,10 @@ class PmsHookTarget31 : PmsHookTargetBase() {
             hookAfter(
                 PMS_COMPUTER_TRACKER_CLASS,
                 "getApplicationInfoInternal",
-            ) { methodName, frame, returnValue ->
+            ) { methodName, frame, hookData ->
                 applyPackageHiding(
                     methodName,
-                    returnValue,
+                    hookData,
                     { frame.getArgument(3) as? Int },
                     { frame.getArgument(1) as? String },
                     ::getPackagesForUidLocal,
@@ -64,10 +64,10 @@ class PmsHookTarget31 : PmsHookTargetBase() {
             hookBefore(
                 APPS_FILTER_CLASS,
                 "shouldFilterApplication",
-            ) { methodName, frame, returnValue ->
+            ) { methodName, frame, hookData ->
                 applyPackageHiding(
                     methodName,
-                    returnValue,
+                    hookData,
                     { frame.getArgument(1) as? Int },
                     { getPackageNameFromPackageSettings(frame.getArgument(3)) },
                     ::getPackagesForUidLocal,
