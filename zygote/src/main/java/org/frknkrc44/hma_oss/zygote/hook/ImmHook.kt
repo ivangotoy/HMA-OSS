@@ -241,7 +241,7 @@ class ImmHook : IFrameworkHook {
 
                 return ReplacementItem(
                     replacementItem.name,
-                    fakeIMInfo.flattenToString(),
+                    fakeIMInfo.flattenToShortString(),
                     replacementItem.database,
                 )
             }
