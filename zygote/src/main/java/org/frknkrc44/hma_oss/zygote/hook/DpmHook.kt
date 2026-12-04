@@ -99,27 +99,28 @@ class DpmHook : IFrameworkHook {
 
         logD(TAG) { "@$methodName: query received from $callingUid" }
 
-        val targetApp = getTargetApp() ?: return
+        hookData.result = replyOrHidden(hookData.result, getTargetApp(), valueForHiding) { targetApp ->
+            isHiddenFromUid(methodName, callingUid, targetApp)
+        }
+    }
 
+    private fun isHiddenFromUid(methodName: String, callingUid: Int, targetApp: String): Boolean {
         if (dataHolder.shouldHideFromUid(callingUid, targetApp) == true) {
-            hookData.result = valueForHiding
             service.increasePMFilterCount(callingUid)
             logD(TAG) { "@$methodName caller cache: $callingUid, target: $targetApp" }
-            return
+            return true
         }
 
         val caller = getPackagesForUidLocal(pms, callingUid).firstOrNull {
             service.shouldHide(it, targetApp)
-        }
+        } ?: return false
 
-        if (caller != null) {
-            logD(TAG) { "@$methodName: query filtered for $callingUid ($caller)" }
-            val last = lastDPMApp.getAndSet(caller)
-            if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
-            hookData.result = valueForHiding
-            service.increasePMFilterCount(caller)
-            dataHolder.putShouldHideUidCache(callingUid, caller, targetApp)
-        }
+        logD(TAG) { "@$methodName: query filtered for $callingUid ($caller)" }
+        val last = lastDPMApp.getAndSet(caller)
+        if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
+        service.increasePMFilterCount(caller)
+        dataHolder.putShouldHideUidCache(callingUid, caller, targetApp)
+        return true
     }
 }
 
@@ -136,3 +137,14 @@ internal val OWNER_REPLY_METHODS = arrayOf(
 
 /** The app an owner reply names, which decides whether it is hidden; null (no owner) is left as it is. */
 internal fun ownerReplyPackage(reply: Any?): String? = (reply as? ComponentName)?.packageName
+
+/**
+ * The reply of a hooked method: [hiddenReply] when the app the service's [reply] names
+ * ([targetApp]) is hidden from the caller, else the reply as it is (also when it names no app).
+ */
+internal inline fun replyOrHidden(
+    reply: Any?,
+    targetApp: String?,
+    hiddenReply: Any?,
+    isHidden: (String) -> Boolean,
+): Any? = if (targetApp != null && isHidden(targetApp)) hiddenReply else reply
