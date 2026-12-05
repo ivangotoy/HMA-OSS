@@ -239,21 +239,15 @@ class ImmHook : IFrameworkHook {
                     warnNotInstalledKeyboard("handleSettings", fakeIMInfo.packageName)
                 }
 
-                // the setting holds only the subtypes enabled by hand, not the implicit ones
-                val enabled = runCatching {
-                    imManager?.getEnabledInputMethodSubtypeList(fakeIMInfo, false)
-                }.getOrNull() ?: emptyList()
-
-                val sb = StringBuilder(fakeIMInfo.id).apply {
-                    for (i in enabled.indices) {
-                        append(';')
-                        append(enabled[i].hashCode())
-                    }
+                val value = enabledInputMethodsValue(fakeIMInfo.id) { allowsImplicitlyEnabledSubtypes ->
+                    runCatching {
+                        imManager?.getEnabledInputMethodSubtypeList(fakeIMInfo, allowsImplicitlyEnabledSubtypes)
+                    }.getOrNull()
                 }
 
                 return ReplacementItem(
                     replacementItem.name,
-                    sb.toString(),
+                    value,
                     replacementItem.database,
                 )
             }
@@ -351,3 +345,19 @@ internal val ENABLED_SUBTYPE_LIST_METHODS = arrayOf(
     "getEnabledInputMethodSubtypeList",
     "getEnabledInputMethodSubtypeListInternal",
 )
+
+/**
+ * Value of Settings.Secure.ENABLED_INPUT_METHODS for one input method: its id, then the hash of
+ * each subtype enabled by hand, ';' separated. The setting never holds the implicitly applicable
+ * subtypes the platform reports when none is enabled by hand, so the list is asked for without them.
+ */
+internal fun enabledInputMethodsValue(
+    id: String,
+    enabledSubtypes: (allowsImplicitlyEnabledSubtypes: Boolean) -> List<Any>?,
+): String {
+    val sb = StringBuilder(id)
+    for (subtype in enabledSubtypes(false).orEmpty()) {
+        sb.append(';').append(subtype.hashCode())
+    }
+    return sb.toString()
+}
