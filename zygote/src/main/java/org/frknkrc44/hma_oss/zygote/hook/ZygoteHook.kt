@@ -48,12 +48,14 @@ class ZygoteHook : IFrameworkHook {
                 val perms = service.getRestrictedZygotePermissions(caller) ?: return@hookBefore
                 if (!perms.contains(Constants.APP_ZYGOTE_GID)) return@hookBefore
 
-                val serviceInfo = args.firstOrNullWithType<ServiceInfo>() ?: return@hookBefore
+                val serviceInfoIdx = args.indexOfFirst { it is ServiceInfo }
+                if (serviceInfoIdx < 0) return@hookBefore
+                val serviceInfo = args[serviceInfoIdx] as ServiceInfo
                 if (serviceInfo.flags and ServiceInfo.FLAG_ISOLATED_PROCESS == 0) return@hookBefore
                 if (serviceInfo.flags and ServiceInfo.FLAG_NATIVE_SERVICE != 0) return@hookBefore
 
                 logD(TAG) { "@serviceRecord: Isolated process becomes app zygote process for $caller service" }
-                serviceInfo.flags = serviceInfo.flags or ServiceInfo.FLAG_USE_APP_ZYGOTE
+                frame.setArgument(serviceInfoIdx, appZygoteServiceInfo(serviceInfo))
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
@@ -197,3 +199,12 @@ class ZygoteHook : IFrameworkHook {
         }
     }
 }
+
+/**
+ * The ServiceInfo a service record is made with, run in the app zygote: a copy of [info] with
+ * FLAG_USE_APP_ZYGOTE set. Android 10 resolves a service of user 0 to the package's own
+ * ServiceInfo (PackageParser.generateServiceInfo returns s.info when no copy is needed), so the
+ * flag set on it would stay for every later lookup of that service.
+ */
+internal fun appZygoteServiceInfo(info: ServiceInfo): ServiceInfo =
+    ServiceInfo(info).also { it.flags = info.flags or ServiceInfo.FLAG_USE_APP_ZYGOTE }
