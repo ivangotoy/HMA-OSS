@@ -65,7 +65,7 @@ class ImmHook : IFrameworkHook {
     fun getFakeInputMethodInfo(caller: String): InputMethodInfo {
         val component = getFakeInputMethodComponent(caller)
 
-        return resolveIMInfo(component.packageName) ?: try {
+        return resolveIMInfo(component) ?: try {
             val appInfo = packageManager.getApplicationInfo(component.packageName, 0)
 
             InputMethodInfo(
@@ -78,7 +78,7 @@ class ImmHook : IFrameworkHook {
             if (component.packageName == GBOARD_PACKAGE_NAME) {
                 defaultReturn
             } else {
-                resolveIMInfo(GBOARD_PACKAGE_NAME) ?: defaultReturn
+                resolveIMInfo(ComponentName(GBOARD_PACKAGE_NAME, GBOARD_CLASS_NAME)) ?: defaultReturn
             }
         }
     }
@@ -320,10 +320,16 @@ class ImmHook : IFrameworkHook {
         logW(TAG) { "@$methodName: PROBABLY spoofing for a not installed/enabled keyboard, please install and enable $packageName or spoof for another keyboard by using settings templates to reduce detections. Do not care this message if you are sure the keyboard is installed correctly." }
     }
 
-    private fun resolveIMInfo(packageName: String): InputMethodInfo? = binderLocalScope {
-        imManager?.inputMethodList?.firstOrNull { it.packageName == packageName }.apply {
+    private fun resolveIMInfo(component: ComponentName): InputMethodInfo? = binderLocalScope {
+        pickInputMethod(
+            imManager?.inputMethodList,
+            component.packageName,
+            component.className,
+            { it.packageName },
+            { it.serviceName },
+        ).apply {
             if (this == null) {
-                warnNotInstalledKeyboard("resolveIMInfo", packageName)
+                warnNotInstalledKeyboard("resolveIMInfo", component.packageName)
             }
         }
     }
@@ -360,4 +366,20 @@ internal fun enabledInputMethodsValue(
         sb.append(';').append(subtype.hashCode())
     }
     return sb.toString()
+}
+
+/**
+ * The input method service named by the spoofed component, else the package's first one: a package
+ * can declare several input method services, and the spoofed settings must name the same one.
+ */
+internal fun <T> pickInputMethod(
+    methods: List<T>?,
+    packageName: String,
+    className: String,
+    packageOf: (T) -> String?,
+    serviceOf: (T) -> String?,
+): T? {
+    if (methods == null) return null
+    return methods.firstOrNull { packageOf(it) == packageName && serviceOf(it) == className }
+        ?: methods.firstOrNull { packageOf(it) == packageName }
 }

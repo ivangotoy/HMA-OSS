@@ -38,4 +38,27 @@ class ImmHookTest {
     fun failedLookupWritesTheIdOnly() {
         assertEquals("com.example.ime/.Ime", enabledInputMethodsValue("com.example.ime/.Ime") { null })
     }
+
+    private data class Ime(val pkg: String, val service: String)
+
+    private fun pick(methods: List<Ime>?, pkg: String, cls: String) =
+        pickInputMethod(methods, pkg, cls, { it.pkg }, { it.service })
+
+    @Test
+    fun spoofedServiceIsPickedWhenThePackageHasSeveral() {
+        val methods = listOf(Ime("com.example.ime", "com.example.ime.Voice"), Ime("com.example.ime", "com.example.ime.Keys"))
+        assertEquals(methods[1], pick(methods, "com.example.ime", "com.example.ime.Keys"))
+    }
+
+    @Test
+    fun firstServiceOfThePackageWhenTheClassIsNotListed() {
+        val methods = listOf(Ime("com.other", "com.other.Ime"), Ime("com.example.ime", "com.example.ime.Voice"))
+        assertEquals(methods[1], pick(methods, "com.example.ime", "com.example.ime.Gone"))
+    }
+
+    @Test
+    fun noServiceOfThePackageGivesNull() {
+        assertEquals(null, pick(listOf(Ime("com.other", "com.other.Ime")), "com.example.ime", "com.example.ime.Keys"))
+        assertEquals(null, pick(null, "com.example.ime", "com.example.ime.Keys"))
+    }
 }
