@@ -239,8 +239,9 @@ class ImmHook : IFrameworkHook {
                     warnNotInstalledKeyboard("handleSettings", fakeIMInfo.packageName)
                 }
 
+                // the setting holds only the subtypes enabled by hand, not the implicit ones
                 val enabled = runCatching {
-                    imManager?.getEnabledInputMethodSubtypeList(fakeIMInfo, true)
+                    imManager?.getEnabledInputMethodSubtypeList(fakeIMInfo, false)
                 }.getOrNull() ?: emptyList()
 
                 val sb = StringBuilder(fakeIMInfo.id).apply {
