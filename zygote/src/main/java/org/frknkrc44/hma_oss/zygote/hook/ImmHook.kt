@@ -234,14 +234,25 @@ class ImmHook : IFrameworkHook {
     ): ReplacementItem? {
         when (replacementItem.name) {
             Settings.Secure.ENABLED_INPUT_METHODS -> {
-                val fakeIMInfo = getFakeInputMethodComponent(caller)
+                val fakeIMInfo = getFakeInputMethodInfo(caller)
                 if (!isIMExists(fakeIMInfo.packageName)) {
                     warnNotInstalledKeyboard("handleSettings", fakeIMInfo.packageName)
                 }
 
+                val enabled = runCatching {
+                    imManager?.getEnabledInputMethodSubtypeList(fakeIMInfo, true)
+                }.getOrNull() ?: emptyList()
+
+                val sb = StringBuilder(fakeIMInfo.id).apply {
+                    for (i in enabled.indices) {
+                        append(';')
+                        append(enabled[i].hashCode())
+                    }
+                }
+
                 return ReplacementItem(
                     replacementItem.name,
-                    enabledInputMethodsValue(fakeIMInfo),
+                    sb.toString(),
                     replacementItem.database,
                 )
             }
@@ -339,9 +350,3 @@ internal val ENABLED_SUBTYPE_LIST_METHODS = arrayOf(
     "getEnabledInputMethodSubtypeList",
     "getEnabledInputMethodSubtypeListInternal",
 )
-
-/**
- * The spoofed enabled_input_methods value for a keyboard: its input method id, which the platform
- * builds with flattenToShortString (InputMethodInfo.getId) and writes to the setting in that form.
- */
-internal fun enabledInputMethodsValue(component: ComponentName): String = component.flattenToShortString()

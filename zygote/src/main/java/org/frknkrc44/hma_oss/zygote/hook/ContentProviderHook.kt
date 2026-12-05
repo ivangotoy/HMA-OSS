@@ -2,7 +2,6 @@ package org.frknkrc44.hma_oss.zygote.hook
 
 import android.annotation.SuppressLint
 import android.content.AttributionSource
-import android.content.ContentResolver
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -32,8 +31,6 @@ class ContentProviderHook : IFrameworkHook {
         const val SHARED_DATA_CALLER = "caller"
         const val SHARED_DATA_DATABASE = "database"
         const val SHARED_DATA_ORIG_PROJ = "origProj"
-        const val SHARED_DATA_SINGLE_NAME = "singleName"
-        const val SHARED_DATA_HAS_SELECTION = "hasSelection"
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -58,41 +55,32 @@ class ContentProviderHook : IFrameworkHook {
                     val segments = uri.pathSegments.ifEmpty { return@hookBefore }
 
                     val projection = args[uriIdx + 1] as? Array<String>
-                    fun getNameFromArgs() = when (val arg = args[uriIdx + 2]) {
-                        is Bundle -> arg.getString(ContentResolver.QUERY_ARG_SQL_SELECTION)?.let {
-                            findNameMatchFromArgs(
-                                it,
-                                arg.getStringArray(
-                                    ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS) ?: emptyArray()
-                            )
-                        }
-                        is String -> findNameMatchFromArgs(
-                            arg,
-                            (args.getOrNull(uriIdx + 3) as? Array<String>) ?: emptyArray()
-                        )
-                        else -> null
-                    }
 
-                    val hasSelection = selectsSettingsRows(args[uriIdx + 2])
+                    val isNoKeysSpecified = projection.isNullOrEmpty()
+                    val hasId = isNoKeysSpecified || KEY_ID in projection
+                    val hasName = isNoKeysSpecified || KEY_NAME in projection
+                    val hasValue = isNoKeysSpecified || KEY_VALUE in projection
+                    if (!hasId && !hasName && !hasValue) {
+                        logD(TAG) { "@spoofSettings QUERY-b invalid query: $caller" }
 
-                    val singleName = if (segments.size >= 2) {
-                        segments[1]
-                    } else {
-                        getNameFromArgs()
+                        return@hookBefore
                     }
 
                     hookData.sharedData[SHARED_DATA_CALLER] = caller
                     hookData.sharedData[SHARED_DATA_DATABASE] = segments[0]
-                    hookData.sharedData[SHARED_DATA_ORIG_PROJ] = projection
-                    hookData.sharedData[SHARED_DATA_SINGLE_NAME] = singleName
-                    hookData.sharedData[SHARED_DATA_HAS_SELECTION] = hasSelection
+                    hookData.sharedData[SHARED_DATA_ORIG_PROJ] = if (isNoKeysSpecified) null else projection
 
                     logD(TAG) {
                         "@spoofSettings QUERY-b in $caller: $uri, ${projection.contentToString()}"
                     }
 
-                    if (projection != null) {
-                        frame.setArgument(uriIdx + 1, settingsProviderProjection(projection))
+                    if (projection != null && (!hasName || !hasValue)) {
+                        val cols = projection.toMutableList()
+
+                        if (!hasName) cols += KEY_NAME
+                        if (!hasValue) cols += KEY_VALUE
+
+                        frame.setArgument(uriIdx + 1, cols.toTypedArray())
                     }
                 },
                 hookAfter = hookAfter@{ _, _, hookData ->
@@ -102,8 +90,6 @@ class ContentProviderHook : IFrameworkHook {
                     val database = hookData.sharedData[SHARED_DATA_DATABASE] as? String ?: return@hookAfter
                     val origProj = hookData.sharedData[SHARED_DATA_ORIG_PROJ] as? Array<String>
                         ?: Array(result.columnCount) { result.getColumnName(it) }
-                    val singleName = hookData.sharedData[SHARED_DATA_SINGLE_NAME] as? String
-                    val hasSelection = hookData.sharedData[SHARED_DATA_HAS_SELECTION] as? Boolean ?: false
 
                     val nameIdx = result.getColumnIndex(KEY_NAME)
                     val valueIdx = result.getColumnIndex(KEY_VALUE)
@@ -113,12 +99,9 @@ class ContentProviderHook : IFrameworkHook {
                     val rows = ArrayList<MutableList<Any?>>()
 
                     var filteredEntryCount = 0
-                    val seenNames = HashSet<String>()
-                    val hadRows = result.count > 0
                     result.use {
                         while (it.moveToNext()) {
                             val name = it.getString(nameIdx) ?: continue
-                            seenNames.add(name)
                             val (replaced, spoofed) = resolveSetting(caller, database, name)
                             val outValue = if (replaced) {
                                 logD(TAG) { "@spoofSettings SK_QUERY $name in $database replaced for $caller" }
@@ -137,56 +120,6 @@ class ContentProviderHook : IFrameworkHook {
                                     else -> resolveColumnValue(result, key)
                                 }
                             }.toMutableList())
-                        }
-                    }
-
-                    if (!hadRows && rows.isEmpty() && singleName != null) {
-                        val (_, spoofed) = resolveSetting(caller, database, singleName)
-                        if (spoofed != null) {
-                            val id = if (KEY_ID in names) {
-                                // the table the setting is read from, as the provider serves a moved
-                                // setting from its new table under either name of the table
-                                val idDatabase = syntheticSettingIdTable(database, singleName, ::getOverriddenDatabaseName)
-                                syntheticSettingIdCell(dataHolder.getOrPutSyntheticSettingId(caller, idDatabase, singleName) {
-                                    syntheticSettingId(service.getSpoofedSettingNames(caller, idDatabase), singleName)
-                                })
-                            } else null
-
-                            rows.add(names.map { key ->
-                                when (key) {
-                                    KEY_NAME -> singleName
-                                    KEY_VALUE -> spoofed
-                                    KEY_ID -> id
-                                    else -> syntheticSettingCell(key)
-                                }
-                            }.toMutableList())
-
-                            filteredEntryCount++
-                        }
-                    }
-
-                    if (singleName == null && !hasSelection) {
-                        val idIndex = names.indexOf(KEY_ID)
-                        val spoofedNames = service.getSpoofedSettingNames(caller, database)
-
-                        for (name in spoofedNames) {
-                            if (name in seenNames) continue
-                            val value = service.getSpoofedSetting(caller, name, database)?.value ?: continue
-                            val id = if (idIndex >= 0)
-                                syntheticSettingIdCell(dataHolder.getOrPutSyntheticSettingId(caller, database, name) {
-                                    syntheticSettingId(spoofedNames, name)
-                                })
-                            else null
-                            rows.add(names.map { key ->
-                                when (key) {
-                                    KEY_NAME -> name
-                                    KEY_VALUE -> value
-                                    KEY_ID -> id
-                                    else -> syntheticSettingCell(key)
-                                }
-                            }.toMutableList())
-
-                            filteredEntryCount++
                         }
                     }
 
@@ -226,11 +159,11 @@ class ContentProviderHook : IFrameworkHook {
                         val database = method.substring(method.indexOf('_') + 1)
                         val overriddenDatabase = getOverriddenDatabaseName(database, name!!)
                         val replacement = service.getSpoofedSetting(caller, name, overriddenDatabase)
-                        if (replacement != null) {
+                        val returnVal = hookData.result as? Bundle
+                        val realValue = returnVal?.getString(Settings.NameValueTable.VALUE)
+                        if (replacement != null && (realValue != null || overriddenDatabase != database)) {
                             logD(TAG) { "@spoofSettings CALL $name in $database replaced for $caller" }
-
-                            val returnVal = hookData.result as? Bundle
-                            (if (returnVal != null) Bundle(returnVal) else Bundle()).apply {
+                            (Bundle(returnVal)).apply {
                                 putString(Settings.NameValueTable.VALUE, replacement.value)
                                 hookData.result = this
                             }
@@ -261,19 +194,6 @@ class ContentProviderHook : IFrameworkHook {
                             } else {
                                 filteredEntryCount++
                                 if (repl.value != null) out.add("$key=${repl.value}")
-                            }
-                        }
-
-                        val present = out.mapNotNull { line ->
-                            line.substringBefore('=').takeIf { '=' in line }
-                        }.toHashSet()
-
-                        for (name in service.getSpoofedSettingNames(caller, database)) {
-                            if (name in present) continue
-                            val repl = service.getSpoofedSetting(caller, name, database) ?: continue
-                            if (repl.value != null) {
-                                out.add("$name=${repl.value}")
-                                filteredEntryCount++
                             }
                         }
 
@@ -326,85 +246,3 @@ class ContentProviderHook : IFrameworkHook {
         return ServiceUtils.getPackagesForUidLocal(pms, callingUid)
     }
 }
-
-/** The where clauses SettingsProvider takes for a single setting (SettingsProvider.Arguments). */
-private val WHERE_NAME_ARG = Regex("""[\s]*name[\s]*=[\s]*\?[\s]*""")
-private val WHERE_NAME_ARG_IN_BRACKETS = Regex("""[\s]*\([\s]*name[\s]*=[\s]*\?[\s]*\)[\s]*""")
-private val WHERE_NAME_LITERAL = Regex("""[\s]*name[\s]*=[\s]*['"].*['"][\s]*""")
-private val WHERE_NAME_LITERAL_IN_BRACKETS = Regex("""[\s]*\([\s]*name[\s]*=[\s]*['"].*['"][\s]*\)[\s]*""")
-
-/**
- * The setting name SettingsProvider reads from a where clause and its arguments: for name=? with
- * exactly one argument, the argument; for name='...' or name="...", the text between the first and
- * the last quote character, whatever lies between them. Any other clause names no setting (the
- * provider rejects it).
- */
-internal fun findNameMatchFromArgs(selection: String, args: Array<String>): String? {
-    if ((WHERE_NAME_ARG.matches(selection) || WHERE_NAME_ARG_IN_BRACKETS.matches(selection)) &&
-        args.size == 1
-    ) {
-        return args[0]
-    }
-
-    if (WHERE_NAME_LITERAL.matches(selection) || WHERE_NAME_LITERAL_IN_BRACKETS.matches(selection)) {
-        val start = maxOf(selection.indexOf('\''), selection.indexOf('"')) + 1
-        val end = maxOf(selection.lastIndexOf('\''), selection.lastIndexOf('"'))
-        return if (start <= end) selection.substring(start, end) else null
-    }
-
-    return null
-}
-
-/**
- * Whether the selection argument of a settings query (a Bundle of query args, or the where clause)
- * narrows the rows. SettingsProvider is given only the where clause and its arguments out of the
- * Bundle (ContentProvider.query) and lists the whole table when both are null, whatever else the
- * Bundle holds, such as a limit or an offset.
- */
-internal fun selectsSettingsRows(selection: Any?): Boolean = when (selection) {
-    is Bundle -> selection.getString(ContentResolver.QUERY_ARG_SQL_SELECTION) != null ||
-            selection.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS) != null
-    else -> !(selection as? String).isNullOrEmpty()
-}
-
-/**
- * The projection SettingsProvider is asked for: the caller's columns, then name and value where
- * missing, which the rows are told apart by. The provider returns a row per setting for every
- * projection it accepts, an empty one or one without name and value included, so each of these
- * rows is checked and rebuilt in the caller's columns.
- */
-internal fun settingsProviderProjection(projection: Array<String>): Array<String> =
-    (projection.toList() + listOf("name", "value").filter { it !in projection }).toTypedArray()
-
-/** The lowest _id of a settings row the hook makes up for a setting that does not exist. */
-internal const val SYNTHETIC_SETTING_ID_BASE = 2_000_000L
-
-/**
- * The _id of the made-up row for [name], by its place among the caller's spoofed names. It is not
- * taken above the ids of the returned rows: SettingsProvider gives every write the next id of the
- * table, so a real setting would soon get that id too.
- */
-internal fun syntheticSettingId(spoofedNames: Collection<String>, name: String): Long =
-    SYNTHETIC_SETTING_ID_BASE + 1 + spoofedNames.indexOf(name).coerceAtLeast(0)
-
-/**
- * The table a made-up row's _id is kept and counted in: the table the provider reads the setting
- * from ([overriddenDatabase], the moved-settings lookup), so a moved setting gets one id through
- * either name of its table.
- */
-internal fun syntheticSettingIdTable(
-    database: String,
-    name: String,
-    overriddenDatabase: (String, String) -> String,
-): String = overriddenDatabase(database, name)
-
-/** The _id cell of a made-up row: SettingsProvider puts the id into its rows as text. */
-internal fun syntheticSettingIdCell(id: Long): Any = id.toString()
-
-/**
- * A made-up row's cell in a column other than _id, name and value: where SettingsProvider returns
- * is_preserved_in_restore, it writes it as text ("true" or "false"); a setting that was never
- * restored is not preserved.
- */
-internal fun syntheticSettingCell(column: String): Any? =
-    if (column == "is_preserved_in_restore") "false" else null
