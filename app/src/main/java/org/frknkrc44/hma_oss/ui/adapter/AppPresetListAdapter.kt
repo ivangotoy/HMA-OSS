@@ -59,6 +59,9 @@ class AppPresetListAdapter(
 
     override fun getItemId(position: Int) = list[position].name.hashCode().toLong()
 
+    // bind does not undo the header look or a preset row's click listener: never recycle one view for the other
+    override fun getItemViewType(position: Int) = if (list[position].type == null) 1 else 0
+
     override fun onBindViewHolder(holder: ViewHolder, position: Int) = holder.bind(list[position])
 
     @SuppressLint("NotifyDataSetChanged", "DiscouragedApi")
