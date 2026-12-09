@@ -1,7 +1,6 @@
 package org.frknkrc44.hma_oss.zygote.hook
 
 import android.content.ComponentName
-import android.content.Intent
 import android.os.Build
 import com.v7878.unsafe.Reflection
 import com.v7878.unsafe.invoke.EmulatedStackFrame
@@ -9,18 +8,12 @@ import org.frknkrc44.hma_oss.zygote.service.HookData
 import org.frknkrc44.hma_oss.zygote.service.SystemServerHook
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logI
-import org.frknkrc44.hma_oss.zygote.util.ZLUtils.dumpArgs
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getObjectField
-import org.frknkrc44.hma_oss.zygote.util.ZLUtils.setArgument
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTION_USB_STATE
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTIVITY_MANAGER_SERVICE_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_CONTROLLER_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_QUEUE_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_QUEUE_IMPL_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_RECORD_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.BROADCAST_SKIP_POLICY_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.USB_FUNCTION_ADB
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -77,19 +70,6 @@ class BroadcastHook : IFrameworkHook {
                     logI(TAG) { "$BROADCAST_SKIP_POLICY_CLASS.shouldSkipMessage(BroadcastRecord, Object) not found, not hooked" }
                 }
             }
-
-            // replace USB state receiver
-            hookBefore(
-                arrayOf(BROADCAST_CONTROLLER_CLASS, ACTIVITY_MANAGER_SERVICE_CLASS),
-                arrayOf("broadcastIntentLocked"),
-            ) { _, frame, _ ->
-                val args = frame.dumpArgs()
-                val index = args.indexOfFirst { it is Intent }
-                if (index < 0) return@hookBefore
-                // the broadcast goes on with a changed copy: the Intent belongs to the sender, and
-                // UsbDeviceManager keeps it to compare the next USB state with
-                changeUsbStateBroadcast(args[index] as Intent)?.let { frame.setArgument(index, it) }
-            }
         }
     }
 
@@ -135,13 +115,6 @@ class BroadcastHook : IFrameworkHook {
         logD(TAG) { "@$methodName: insecure query from $caller, target: $component" }
         hookData.result = reason
         service.increaseALFilterCount(caller)
-    }
-
-    private fun changeUsbStateBroadcast(intent: Intent): Intent? {
-        if (config.disableActivityLaunchProtection) return null
-
-        if (intent.action != ACTION_USB_STATE || !intent.hasExtra(USB_FUNCTION_ADB)) return null
-        return Intent(intent).apply { removeExtra(USB_FUNCTION_ADB) }
     }
 }
 

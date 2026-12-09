@@ -11,7 +11,6 @@ import org.frknkrc44.hma_oss.zygote.util.CollectionUtils.firstOrNullWithType
 import org.frknkrc44.hma_oss.zygote.util.CollectionUtils.lastOrNullWithType
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logI
-import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackagesForUidLocal
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.dumpArgs
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getObjectField
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.USAGE_STATS_BINDER_SERVICE_CLASS
@@ -131,7 +130,7 @@ class UsageStatsHook : IFrameworkHook {
                 USAGE_STATS_BINDER_SERVICE_CLASS,
                 "getAppStandbyBucket",
             ) { methodName, frame, hookData ->
-                val caller = getPackagesForUidLocal(pms).firstOrNull {
+                val caller = getPackagesForUidLocal().firstOrNull {
                     service.isHookEnabled(it)
                 } ?: return@hookAfter
 
@@ -156,7 +155,7 @@ class UsageStatsHook : IFrameworkHook {
                 val list = result.list
                 if (list.isEmpty()) return@hookAfter
 
-                val caller = getPackagesForUidLocal(pms).firstOrNull {
+                val caller = getPackagesForUidLocal().firstOrNull {
                     service.isHookEnabled(it)
                 } ?: return@hookAfter
 
@@ -178,7 +177,7 @@ class UsageStatsHook : IFrameworkHook {
                 USAGE_STATS_BINDER_SERVICE_CLASS,
                 "isAppInactive",
             ) { methodName, frame, hookData ->
-                val caller = getPackagesForUidLocal(pms).firstOrNull {
+                val caller = getPackagesForUidLocal().firstOrNull {
                     service.isHookEnabled(it)
                 } ?: return@hookAfter
 
