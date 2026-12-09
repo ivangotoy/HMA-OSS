@@ -611,5 +611,23 @@ else
     no "release token: Release step children: $(tr '\n' ' ' < "$EW/calls") $(tail -n 1 "$EW/step.err")"
 fi
 
+# release step secrets: the step's own curl of module-ci.sh runs without the step's secret and the
+# forge's automatic token in its environment; module-ci.sh (bash) still gets them. Real: the Release
+# step's run block (EW/step.sh above); stubbed: curl and bash, which record the names they see.
+SW="$SCRATCH/release-step-secrets"; mkdir -p "$SW/bin"
+for t in curl bash; do
+    printf '#!/bin/sh\necho "%s=$(env | grep -oE "^(RELEASE_TOKEN|FORGEJO_TOKEN|GITHUB_TOKEN)=" | tr -d = | sort | tr "\\n" ,)" >> "%s"\n' "$t" "$SW/calls" > "$SW/bin/$t"
+    chmod 755 "$SW/bin/$t"
+done
+: > "$SW/calls"
+(cd "$EW" && env PATH="$SW/bin:$PATH" RELEASE_TOKEN=fixture-token FORGEJO_TOKEN=fixture-forgejo GITHUB_TOKEN=fixture-github \
+    SERVER_URL=https://forge.invalid REPOSITORY=example/mod BASE_SHA=0123 RUN_NUMBER=7 "$REALBASH" -e step.sh) > "$SW/err" 2>&1
+SW_GOT="$(tr '\n' ' ' < "$SW/calls")"
+if [ "$SW_GOT" = "curl= bash=FORGEJO_TOKEN,GITHUB_TOKEN,RELEASE_TOKEN, " ]; then
+    ok "release step: its curl of module-ci.sh runs without RELEASE_TOKEN, FORGEJO_TOKEN, GITHUB_TOKEN in its environment, module-ci.sh gets them"
+else
+    no "release step: its curl of module-ci.sh runs without RELEASE_TOKEN, FORGEJO_TOKEN, GITHUB_TOKEN in its environment, module-ci.sh gets them: got $SW_GOT $(tail -n 1 "$SW/err")"
+fi
+
 echo "passed $PASS failed $FAIL"
 [ "$FAIL" = 0 ]
