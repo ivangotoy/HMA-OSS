@@ -1,6 +1,6 @@
 {
-  "tag_name": "main-6827dbd2",
-  "name": "HMA-OSS main-6827dbd2-ci16",
-  "body": "Built by module-release #16 from 6827dbd2a234 (frknkrc44/HMA-OSS@future 205bcf558183).\nversionCode 7304924\nsha256 4b1df6ed2626ce42620d95ea83b1ab7b505caa00144db34a999322175fd01ec6  HMA-OSS-ZYGISK-vmain-6827dbd2-ci16.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json",
-  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/download/vmain-6827dbd2-ci16/HMA-OSS-ZYGISK-vmain-6827dbd2-ci16.zip"
+  "tag_name": "main-bbe2b8aa",
+  "name": "HMA-OSS main-bbe2b8aa-ci17",
+  "body": "Built by module-release #17 from bbe2b8aaafdb (frknkrc44/HMA-OSS@future 1a8b31fe14d3).\nversionCode 7304945\nsha256 c7d2414c6a7e8e186e584ff80793187bf8cd7d723e82888cd844f63aac74e6c7  HMA-OSS-ZYGISK-vmain-bbe2b8aa-ci17.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json",
+  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/download/vmain-bbe2b8aa-ci17/HMA-OSS-ZYGISK-vmain-bbe2b8aa-ci17.zip"
 }
