@@ -279,6 +279,10 @@ EOF
         grep -qx "REPOSITORY=owner/fixture" "$1" && grep -qx "BASE_SHA=$2" "$1"' _ "$E" "$sha"
     check "build mode: no other variable, invalid name or function leaks" \
         sh -c '[ -s "$1" ] && ! grep -qE "^(UNRELATED|A-B|BASH_FUNC_)" "$1"' _ "$E"
+    # Gradle home of the build user: inside this run's work tree, not a directory shared with other
+    # runs (Gradle runs init scripts and reuses wrapper dists and cached jars from its home)
+    check "build mode: build-user's GRADLE_USER_HOME is the run's own .ci-home/gradle" \
+        grep -qxF "GRADLE_USER_HOME=$B/work/.ci-home/gradle" "$E"
     check "build mode: default git transfer limits reach build-user" \
         sh -c 'grep -qx GIT_HTTP_LOW_SPEED_LIMIT=1024 "$1" && grep -qx GIT_HTTP_LOW_SPEED_TIME=60 "$1"' _ "$E"
     sed "s|$B|<B>|g; s|$sha|<SHA>|g; s|^|ARGV |" "$B/argv.log"
