@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # KernelSU module release pipeline. This repo keeps its own copy: it is not kept in sync with other module repos.
 #
-#   module-ci.sh build <workdir>    no forge token: merge upstream, build the zip
+#   module-ci.sh build <workdir>    no forge token: check that upstream is already merged,
+#                                   build the dispatched commit as it is
 #                                   (the build runs as an unprivileged user)
 #   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
 #                                   draft -> upload -> download back and verify ->
-#                                   push merge -> publish -> commit update.json
+#                                   publish -> commit update.json
+# Upstream code comes in only through a reviewed merge in main: the build stops while the
+# upstream branch has commits the dispatched commit does not contain, and never merges.
 # The release step runs this script and the config as fetched from the dispatched
 # commit, never the copies in the build workspace. A failure before publish
 # deletes the draft once the forge confirms it is still one (a lost reply to the
-# draft request is logged instead). The merge with upstream is pushed to main right before the
-# publish call, so a failure before that push pushes nothing, and a failed
-# publish leaves the merge on main (without a release).
+# draft request is logged instead).
 #
 # Per-repo settings: .forgejo/module-ci.conf (sourced shell)
-#   UPSTREAM_URL, UPSTREAM_BRANCH   upstream merged into main ("" = none)
+#   UPSTREAM_URL, UPSTREAM_BRANCH   upstream that main must already contain ("" = none)
 #   ZIP_PREFIX                      release zip name prefix
 #   VERSION_CODE_FLOOR              lowest versionCode allowed to release
 #   VERSION_CODE_OFFSET             added to the built versionCode (default 0)
@@ -22,7 +23,7 @@
 #   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
 #   CHANGELOG_PATH                  changelog file in the tree ("" = none)
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
-#   prebuilt()                      instead of merge + build: puts an upstream release zip at
+#   prebuilt()                      instead of upstream check + build: puts an upstream release zip at
 #                                   "$OUT/module.zip" and a one-line source note in "$OUT/upstream-desc"
 #   release_files()                 optional, release step: writes extra fork-only files for the
 #                                   update.json commit (in-app update feeds) and lists them in
@@ -73,20 +74,16 @@ if [ "$MODE" = build ]; then
     load_conf .forgejo/module-ci.conf
     printf '.ci-out/\n.ci-home/\n' >> .git/info/exclude
     SRC_SHA="$BASE_SHA" UP_SHA="" DESC=""
+    # unreviewed upstream code never reaches a release: no merge here, the build stops instead
     if ! declare -F prebuilt >/dev/null && [ -n "$UPSTREAM_URL" ]; then
-        log "merging $UPSTREAM_URL $UPSTREAM_BRANCH"
+        log "checking $UPSTREAM_URL $UPSTREAM_BRANCH"
         git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
         UP_SHA="$(git rev-parse FETCH_HEAD)"
         UP_NAME="${UPSTREAM_URL#https://github.com/}"; UP_NAME="${UP_NAME%.git}"
-        if git merge-base --is-ancestor "$UP_SHA" HEAD; then
-            log "upstream $UP_SHA already merged"
-        else
-            git merge -q --no-ff --no-edit -m "Merge $UP_NAME $UPSTREAM_BRANCH ${UP_SHA:0:12}" "$UP_SHA" \
-                || die "merge conflict with upstream $UP_SHA: resolve by hand"
-        fi
-        SRC_SHA="$(git rev-parse HEAD)"
+        git merge-base --is-ancestor "$UP_SHA" HEAD \
+            || die "upstream $UP_NAME $UPSTREAM_BRANCH has new commits (${UP_SHA:0:12}) that $BASE_SHA does not contain: merge and review them in main first"
+        log "upstream $UP_SHA already merged"
         DESC="$UP_NAME@$UPSTREAM_BRANCH ${UP_SHA:0:12}"
-        [ "$SRC_SHA" = "$BASE_SHA" ] || git bundle create -q "$OUT/merge.bundle" "$BASE_SHA..main"
     fi
     printf '%s\n%s\n' "$SRC_SHA" "$UP_SHA" > "$OUT/src"
     mkdir -p "$WORK/.ci-home"
@@ -171,17 +168,8 @@ regular "$OUT/src"; regular "$OUT/desc"; regular "$OUT/module.zip"
 { read -r SRC_SHA; read -r UP_SHA; } < "$OUT/src"
 DESC="$(head -c 200 "$OUT/desc" | head -n1 | tr -cd '[:print:]')"
 [[ "$SRC_SHA" =~ ^[0-9a-f]{40}$ ]] || die "bad source sha"
-if [ "$SRC_SHA" != "$BASE_SHA" ]; then
-    [[ "$UP_SHA" =~ ^[0-9a-f]{40}$ ]] || die "bad upstream sha"
-    git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
-    git merge-base --is-ancestor "$UP_SHA" FETCH_HEAD || die "$UP_SHA is not on upstream $UPSTREAM_BRANCH"
-    regular "$OUT/merge.bundle"
-    git fetch -q "$OUT/merge.bundle" "main:refs/ci/merge"
-    [ "$(git rev-parse refs/ci/merge)" = "$SRC_SHA" ] || die "bundle tip differs from the built sha"
-    [ "$(git rev-parse "$SRC_SHA^1") $(git rev-parse "$SRC_SHA^2")" = "$BASE_SHA $UP_SHA" ] || die "merge parents differ"
-    [ "$(git merge-tree --write-tree "$BASE_SHA" "$UP_SHA")" = "$(git rev-parse "$SRC_SHA^{tree}")" ] || die "merge tree differs"
-    [ -z "$(git log --format=%B -1 "$SRC_SHA" | grep -iE 'co-authored|generated')" ] || die "trailer in merge message"
-fi
+# the build never merges: only the dispatched commit itself is released
+[ "$SRC_SHA" = "$BASE_SHA" ] || die "built $SRC_SHA is not the dispatched commit $BASE_SHA"
 cp "$OUT/module.zip" "$REL/module.zip"
 
 # version and updateJson inside the zip
@@ -292,11 +280,7 @@ curl -sSL --connect-timeout 30 --max-time 600 --fail-with-body -H "@$AUTH_H" -o 
 [ "$(sha "$REL/back.zip")" = "$ZIP_SHA" ] || die "downloaded asset sha256 differs"
 unzip -tq "$REL/back.zip" >/dev/null || die "downloaded asset fails zip test"
 
-# push the merge (fast-forward only), publish at the built commit
-if [ "$SRC_SHA" != "$BASE_SHA" ]; then
-    log "pushing merge $SRC_SHA"
-    git_auth push -q origin "$SRC_SHA:refs/heads/main" || die "push of the merge failed (main moved?)"
-fi
+# publish at the built commit
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"draft":False,"target_commitish":sys.argv[1]}))' "$SRC_SHA")"
 api PATCH "/releases/$RELEASE_ID" -H 'Content-Type: application/json' -d "$REQ" >/dev/null
 PUBLISHED=1

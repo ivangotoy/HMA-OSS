@@ -318,8 +318,46 @@ EOF
     rc=$?
     check "build mode, tip ahead of BASE_SHA: exit 0" [ "$rc" = 0 ]
     [ "$rc" = 0 ] || sed "s/^/build3.out: /" "$B/build3.out"
-    check "build mode, tip ahead of BASE_SHA: BASE_SHA config used (no upstream merge)" \
-        sh -c "! grep -q \"merging \" \"\$1\" && [ \"\$(head -n1 \"\$2\")\" = \"\$3\" ]" _ "$B/build3.out" "$B/work3/.ci-out/src" "$sha"
+    check "build mode, tip ahead of BASE_SHA: BASE_SHA config used (no upstream check)" \
+        sh -c "! grep -q \"checking \" \"\$1\" && [ \"\$(head -n1 \"\$2\")\" = \"\$3\" ]" _ "$B/build3.out" "$B/work3/.ci-out/src" "$sha"
+
+    # unreviewed upstream never reaches a release: with upstream ahead of the dispatched commit the
+    # build stops before the build user runs and merges nothing; with upstream already merged it
+    # builds exactly the dispatched commit. A local repo stands in for the upstream.
+    U="$B/upstream"
+    gu() { git -C "$U" -c user.name=u -c user.email=u@example.invalid "$@"; }
+    git init -q "$U" && gu symbolic-ref HEAD refs/heads/future && echo up1 > "$U/up.txt" && gu add -A && gu commit -qm up1
+    up1="$(gu rev-parse HEAD)"
+    for w in up-merged up-ahead; do
+        mkdir -p "$B/$w/.forgejo"
+        cp "$ROOT/.forgejo/module-ci.sh" "$B/$w/.forgejo/module-ci.sh"
+        { printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=future\n' "$U"
+          printf 'build() { echo zip > "$OUT/module.zip"; echo ran > "$OUT/build-ran"; }\n'; } > "$B/$w/.forgejo/module-ci.conf"
+        git -C "$B/$w" init -q && git -C "$B/$w" fetch -q "$U" future && git -C "$B/$w" checkout -q -b main FETCH_HEAD &&
+            git -C "$B/$w" add -A && git -C "$B/$w" -c user.name=t -c user.email=t@example.invalid commit -qm fork
+    done
+    echo up2 > "$U/up.txt"; gu commit -qam up2; up2="$(gu rev-parse HEAD)"
+    for w in up-merged up-ahead; do
+        if [ "$w" = up-merged ]; then gu update-ref refs/heads/future "$up1"; else gu update-ref refs/heads/future "$up2"; fi
+        wsha="$(git -C "$B/$w" rev-parse HEAD)"
+        : > "$B/argv.log"
+        (cd "$B" && /usr/bin/env -i PATH="$B/shim:/usr/local/bin:/usr/bin:/bin" JAVA_HOME_21=/made-up/jdk21 \
+            SERVER_URL=https://forge.example.invalid REPOSITORY=owner/fixture BASE_SHA="$wsha" \
+            SIGN_KEYSTORE_B64="$S1" SIGN_KEY_ALIAS="$S2" SIGN_STORE_PASSWORD="$S3" SIGN_KEY_PASSWORD="$S4" \
+            bash "$B/$w/.forgejo/module-ci.sh" build "$B/$w") > "$B/$w.out" 2>&1
+        rc=$?
+        if [ "$w" = up-merged ]; then
+            check "build mode, upstream already merged: exit 0, builds the dispatched commit" \
+                sh -c '[ "$1" = 0 ] && [ "$(head -n1 "$2")" = "$3" ] && [ -f "$4" ]' _ "$rc" "$B/$w/.ci-out/src" "$wsha" "$B/$w/.ci-out/build-ran"
+        else
+            check "build mode, upstream ahead: stops with 'merge and review them in main first'" \
+                sh -c '[ "$1" != 0 ] && grep -q "^ERROR: upstream .* has new commits .*merge and review them in main first" "$2"' _ "$rc" "$B/$w.out"
+            check "build mode, upstream ahead: nothing merged, build user never started" \
+                sh -c '[ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && [ ! -e "$3" ] && ! grep -q build-user "$4"' \
+                _ "$B/$w" "$wsha" "$B/$w/.ci-out/build-ran" "$B/argv.log"
+        fi
+        [ "$rc" = 0 ] || [ "$w" != up-merged ] || sed "s/^/$w.out: /" "$B/$w.out"
+    done
 else
     echo "SKIP module-ci.sh build mode: needs MODULE_CI_BUILD_TEST=1, root and a container"
 fi
@@ -384,8 +422,44 @@ else
     echo "SKIP release cleanup: no python3"
 fi
 
+# release step (cut from module-ci.sh, from regular() to the zip copy): it releases only the dispatched
+# commit. A build result naming any other commit, even a clean merge of the dispatched commit with
+# the real upstream tip, is refused before the zip is used. Fixture: local upstream, fork, merge.
+if command -v git >/dev/null 2>&1; then
+    RS="$SCRATCH/relsrc"; mkdir -p "$RS/out" "$RS/rel"
+    {   echo 'set -euo pipefail'
+        sed -n '/^log() {/p; /^die() {/p' "$ROOT/.forgejo/module-ci.sh"
+        sed -n '/^regular() {/,/^cp "\$OUT\/module.zip" "\$REL\/module.zip"$/p' "$ROOT/.forgejo/module-ci.sh"
+        echo 'echo "release continues with $SRC_SHA"'
+    } > "$RS/rel.sh"
+    (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+        gr() { git -C "$RS/$1" -c user.name=t -c user.email=t@example.invalid "${@:2}"; }
+        git init -q "$RS/up" && gr up symbolic-ref HEAD refs/heads/future && echo u > "$RS/up/u" && gr up add -A && gr up commit -qm u1 &&
+        git clone -q "$RS/up" "$RS/repo" && gr repo checkout -q -b main && echo f > "$RS/repo/f" && gr repo add -A && gr repo commit -qm fork &&
+        gr repo rev-parse HEAD > "$RS/base" &&
+        echo u2 > "$RS/up/u" && gr up commit -qam u2 && gr up rev-parse HEAD > "$RS/upsha" &&
+        gr repo fetch -q origin future && gr repo merge -q --no-ff --no-edit -m "Merge upstream" FETCH_HEAD &&
+        gr repo rev-parse HEAD > "$RS/merge" && gr repo bundle create -q "$RS/out/merge.bundle" "$(cat "$RS/base")..main" &&
+        gr repo update-ref refs/heads/main "$(cat "$RS/base")" && gr repo checkout -q main
+    ) > "$RS/setup.log" 2>&1 || sed 's/^/relsrc setup: /' "$RS/setup.log"
+    echo zip > "$RS/out/module.zip"; : > "$RS/out/desc"
+    relsrc() {
+        printf '%s\n%s\n' "$1" "$(cat "$RS/upsha")" > "$RS/out/src"
+        (cd "$RS/repo" && env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null OUT="$RS/out" REL="$RS/rel" \
+            BASE_SHA="$(cat "$RS/base")" UPSTREAM_URL="$RS/up" UPSTREAM_BRANCH=future bash "$RS/rel.sh") > "$RS/err" 2>&1
+    }
+    check "release source check: section cut from module-ci.sh" sh -c 'grep -q "^regular() {" "$1" && grep -q "REL/module.zip" "$1"' _ "$RS/rel.sh"
+    relsrc "$(cat "$RS/base")"; rc=$?
+    check "release source check: the dispatched commit is released" sh -c '[ "$1" = 0 ] && grep -q "release continues" "$2"' _ "$rc" "$RS/err"
+    relsrc "$(cat "$RS/merge")"; rc=$?
+    check "release source check: a merge with upstream is refused" \
+        sh -c '[ "$1" != 0 ] && grep -q "is not the dispatched commit" "$2" && ! grep -q "release continues" "$2"' _ "$rc" "$RS/err"
+else
+    echo "SKIP release source check: no git"
+fi
+
 # load_conf (cut from module-ci.sh): build, prebuilt and release_files come from the conf only. bash
-# imports functions the caller exports, and an inherited prebuilt() would skip the upstream merge.
+# imports functions the caller exports, and an inherited prebuilt() would skip the upstream check.
 LC="$SCRATCH/loadconf"; mkdir -p "$LC"
 { echo 'set -euo pipefail'; sed -n '/^load_conf() {/,/^}/p' "$ROOT/.forgejo/module-ci.sh"
   cat <<'EOF'
