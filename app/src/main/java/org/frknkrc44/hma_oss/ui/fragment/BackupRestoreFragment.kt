@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.FragmentBackupRestoreBinding
 import org.frknkrc44.hma_oss.databinding.LayoutListEmptyBinding
+import java.io.OutputStream
 import java.util.Date
 import java.util.Locale
 
@@ -70,14 +71,7 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
                 }
 
                 // opened here, not before trimming: this callback may run later or not at all
-                val written = try {
-                    contentResolver.openOutputStream(uri)?.use {
-                        it.write(importedConfig.toString().toByteArray())
-                    } != null
-                } catch (_: Exception) {
-                    // the document provider failed to open or write the file
-                    false
-                }
+                val written = writeExport({ contentResolver.openOutputStream(uri) }, importedConfig.toString())
 
                 if (written) {
                     showToast(R.string.home_exported)
@@ -287,26 +281,8 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
 
     private fun onRestore() = try {
         clearNotImportedItems {
-            if (!overwriteApps || !overwriteTemplates || !overwriteSettingsTemplates) {
-                val config = ConfigManager.getRawConfig(false)
-
-                if (!overwriteApps) {
-                    config.scope.forEach {
-                        importedConfig.scope.putIfAbsent(it.key, it.value)
-                    }
-                }
-
-                if (!overwriteTemplates) {
-                    config.templates.forEach {
-                        importedConfig.templates.putIfAbsent(it.key, it.value)
-                    }
-                }
-
-                if (!overwriteSettingsTemplates) {
-                    config.settingsTemplates.forEach {
-                        importedConfig.settingsTemplates.putIfAbsent(it.key, it.value)
-                    }
-                }
+            keepNotOverwritten(importedConfig, overwriteApps, overwriteTemplates, overwriteSettingsTemplates) {
+                ConfigManager.getRawConfig(false)
             }
 
             if (!includeSettings || importedConfig.configVersion == CONFIG_VERSION_NO_SETTINGS) {
@@ -392,4 +368,26 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
             }
             .show()
     }
+}
+
+/** Writes [text] to the stream [open] gives; false when there is no stream or the document provider fails. */
+internal inline fun writeExport(open: () -> OutputStream?, text: String): Boolean = try {
+    open()?.use { it.write(text.toByteArray()) } != null
+} catch (_: Exception) {
+    false
+}
+
+/** Keeps the current entries of each part the restore does not overwrite; an imported entry wins on the same key. */
+internal inline fun keepNotOverwritten(
+    imported: JsonConfig,
+    overwriteApps: Boolean,
+    overwriteTemplates: Boolean,
+    overwriteSettingsTemplates: Boolean,
+    current: () -> JsonConfig,
+) {
+    if (overwriteApps && overwriteTemplates && overwriteSettingsTemplates) return
+    val config = current()
+    if (!overwriteApps) config.scope.forEach { imported.scope.putIfAbsent(it.key, it.value) }
+    if (!overwriteTemplates) config.templates.forEach { imported.templates.putIfAbsent(it.key, it.value) }
+    if (!overwriteSettingsTemplates) config.settingsTemplates.forEach { imported.settingsTemplates.putIfAbsent(it.key, it.value) }
 }
