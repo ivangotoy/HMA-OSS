@@ -15,6 +15,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.androidbroadcast.vbpd.viewBinding
 import icu.nullptr.hidemyapplist.common.settings_presets.ReplacementItem
 import icu.nullptr.hidemyapplist.service.ConfigManager
+import icu.nullptr.hidemyapplist.ui.fragment.savesOnConfirm
 import icu.nullptr.hidemyapplist.ui.fragment.ScopeFragmentArgs
 import icu.nullptr.hidemyapplist.ui.util.applyPageWindowInsets
 import icu.nullptr.hidemyapplist.ui.util.navController
@@ -43,8 +44,7 @@ class SettingsTemplateConfFragment : Fragment(R.layout.fragment_template_setting
                 .setTitle(if (delete) R.string.template_delete_title else R.string.template_name_invalid)
                 .setMessage(if (delete) R.string.template_delete else R.string.template_name_already_exist)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
-                    // a name already taken stays on this screen; saving would overwrite that template
-                    if (delete || viewModel.name == null) saveResult(delete)
+                    if (savesOnConfirm(delete, viewModel.name)) saveResult(delete)
                 }
             if (delete) builder.setNegativeButton(android.R.string.cancel, null)
             builder.show()

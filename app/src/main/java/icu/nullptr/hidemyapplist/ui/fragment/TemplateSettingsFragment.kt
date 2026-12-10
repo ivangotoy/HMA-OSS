@@ -38,8 +38,7 @@ class TemplateSettingsFragment : Fragment(R.layout.fragment_template_settings) {
                 .setTitle(if (delete) R.string.template_delete_title else R.string.template_name_invalid)
                 .setMessage(if (delete) R.string.template_delete else R.string.template_name_already_exist)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
-                    // a name already taken stays on this screen; saving would overwrite that template
-                    if (delete || viewModel.name == null) saveResult(delete)
+                    if (savesOnConfirm(delete, viewModel.name)) saveResult(delete)
                 }
             if (delete) builder.setNegativeButton(android.R.string.cancel, null)
             builder.show()
@@ -116,3 +115,6 @@ class TemplateSettingsFragment : Fragment(R.layout.fragment_template_settings) {
         binding.root.applyPageWindowInsets()
     }
 }
+
+/** A delete or an empty name saves on OK; a name already taken stays on the screen, saving would overwrite that template. */
+internal fun savesOnConfirm(delete: Boolean, name: String?) = delete || name == null
