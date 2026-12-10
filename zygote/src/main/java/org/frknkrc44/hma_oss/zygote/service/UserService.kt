@@ -41,18 +41,16 @@ object UserService {
                 }
                 val extras = Bundle()
                 extras.putBinder("binder", service)
-                val reply = try {
+                // each get adds a handle that keeps the manager's process at foreground priority
+                val reply = callThenRelease(provider, { removeContentProviderExternal(PROVIDER_AUTHORITY, userId) }) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         val attr = AttributionSource.Builder(1000).setPackageName("android").build()
-                        provider?.call(attr, PROVIDER_AUTHORITY, "", null, extras)
+                        it.call(attr, PROVIDER_AUTHORITY, "", null, extras)
                     } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
-                        provider?.call("android", null, PROVIDER_AUTHORITY, "", null, extras)
+                        it.call("android", null, PROVIDER_AUTHORITY, "", null, extras)
                     } else {
-                        provider?.call("android", PROVIDER_AUTHORITY, "", null, extras)
+                        it.call("android", PROVIDER_AUTHORITY, "", null, extras)
                     }
-                } finally {
-                    // each get adds a handle that keeps the manager's process at foreground priority
-                    if (provider != null) removeContentProviderExternal(PROVIDER_AUTHORITY, userId)
                 }
                 if (reply == null) {
                     logE(TAG) { "Failed to send binder to app" }
@@ -85,4 +83,17 @@ object UserService {
         "android.app.ActivityManager",
         name,
     )
+}
+
+/**
+ * Runs [call] on a provider taken with getContentProviderExternal and then [release]s it, also when
+ * the call throws; no provider: nothing to call or release.
+ */
+internal inline fun <P : Any, R> callThenRelease(provider: P?, release: () -> Unit, call: (P) -> R?): R? {
+    if (provider == null) return null
+    try {
+        return call(provider)
+    } finally {
+        release()
+    }
 }
