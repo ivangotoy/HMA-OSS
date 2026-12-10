@@ -28,13 +28,12 @@ make_work() {
     cat > "$W/gradlew" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$STUB_LOG"
-case "$*" in
-    *:app:assemble*) [ -z "${STUB_FAIL_APP:-}" ] || exit 1 ;;
-    *:zygote:assemble*)
-        stat -c '%a' "$HOME/key.jks" local.properties > "$STUB_LOG.perm"
-        cp local.properties "$STUB_LOG.props"
-        mkdir -p zygote/build/outputs/magisk/release
-        echo zip > zygote/build/outputs/magisk/release/module-release.zip ;;
+case " $* " in *" :app:assemble "*) [ -z "${STUB_FAIL_APP:-}" ] || exit 1 ;; esac
+case " $* " in *" :zygote:assemble "*)
+    stat -c '%a' "$HOME/key.jks" local.properties > "$STUB_LOG.perm"
+    cp local.properties "$STUB_LOG.props"
+    mkdir -p zygote/build/outputs/magisk/release
+    echo zip > zygote/build/outputs/magisk/release/module-release.zip ;;
 esac
 EOF
 }
@@ -55,6 +54,9 @@ run_build() {
 make_work ok; run_build; rc=$?
 check "build: exit 0" [ "$rc" = 0 ]
 check "build: module.zip in OUT" [ -f "$W/out/module.zip" ]
+# one Gradle start for prebuild and both assembles (each start configures the whole build again)
+check "build: one gradlew run for prebuild, :app:assemble and :zygote:assemble" \
+    sh -c '[ "$(wc -l < "$1")" = 1 ] && grep -qx -- "--no-daemon prebuild :app:assemble :zygote:assemble" "$1"' _ "$W/gradle.log"
 check "build: key.jks and local.properties are 0600 during gradle" [ "$(tr "\n" " " 2>/dev/null < "$W/gradle.log.perm")" = "600 600 " ]
 check "build: key.jks removed after success" [ ! -e "$W/home/key.jks" ]
 check "build: local.properties removed after success" [ ! -e "$W/local.properties" ]
