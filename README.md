@@ -71,7 +71,7 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 
 - The module's `updateJson` points at [`.forgejo/update.json`](.forgejo/update.json) of this repository, so the root manager offers each new release.
 - Each release lists the commits since the previous release in its `changelog.md` asset; the root manager shows it as the update's changelog, and the release notes end with the same list.
-- The manager app checks [`.forgejo/app-update.json`](.forgejo/app-update.json) for a newer release.
+- The manager app checks [`.forgejo/app-update.json`](.forgejo/app-update.json) for a newer release; its update dialog shows the release notes, and its button opens the release page with the module zip.
 
 ### Build and test
 
