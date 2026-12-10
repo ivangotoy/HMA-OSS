@@ -56,3 +56,25 @@ You can contribute translation [here](https://crowdin.com/project/frknkrc44-hma-
 ## More KernelSU modules
 
 Check out my other great KernelSU modules here: https://git.digtvbg.com/explore/repos?q=kernelsu-module&topic=1
+
+## About this fork
+
+This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.com/frknkrc44/HMA-OSS) (branch `future`, taken in through reviewed merges) and publishes the Zygisk module zip on its [releases page](https://git.digtvbg.com/ivangotoy/HMA-OSS/releases).
+
+### Install
+
+- Download `HMA-OSS-ZYGISK-v<version>.zip` from the releases page and install it with your root manager (Zygisk is required).
+- The zip carries the manager app (`manager.apk`): a fresh install puts it into user 0, an update replaces it in every user that has it.
+- Switching from an upstream build: the manager app here is signed with this fork's key under the same package name (`org.frknkrc44.hma_oss`), and the module answers only a manager signed with that key. Android does not update an app with a package signed by another key, so uninstall the upstream manager app before you install this module.
+
+### Updates
+
+- The module's `updateJson` points at [`.forgejo/update.json`](.forgejo/update.json) of this repository, so the root manager offers each new release.
+- The manager app checks [`.forgejo/app-update.json`](.forgejo/app-update.json) for a newer release.
+
+### Build and test
+
+- Offline tests of the release scripts and the module shell scripts: `sh .forgejo/tests/run.sh` (needs bash, python3 and git).
+- JVM unit tests: `./gradlew :common:testDebugUnitTest :zygote:testDebugUnitTest :app:testDebugUnitTest` (JDK 21, Android SDK, a `local.properties` file (an empty one works) and the usual debug keystore `~/.android/debug.keystore`).
+- Module zip: `./gradlew prebuild :app:assemble :zygote:assemble` writes `zygote/build/outputs/magisk/release/*.zip`; the signing key comes from `local.properties` (`storePassword`, `keyAlias`, `keyPassword`, `fileDir`).
+- Dependencies are checked against [`gradle/verification-metadata.xml`](gradle/verification-metadata.xml). After adding or updating a dependency, regenerate it from an empty Gradle home: `./gradlew --write-verification-metadata sha256 prebuild :app:assemble :zygote:assemble :app:testDebugUnitTest :common:testDebugUnitTest :zygote:testDebugUnitTest`.
