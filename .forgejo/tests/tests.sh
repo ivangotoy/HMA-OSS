@@ -640,5 +640,55 @@ else
     no "release step: its curl of module-ci.sh runs without RELEASE_TOKEN, FORGEJO_TOKEN, GITHUB_TOKEN in its environment, module-ci.sh gets them: got $SW_GOT $(tail -n 1 "$SW/err")"
 fi
 
+# release changelog: root managers show update.json's changelog and the manager app shows the release body;
+# both list the commits since the previous release tag of this pipeline (not upstream's oss-* tags),
+# without the update.json commits, and are never empty. Real: load_conf, the conf, the section from
+# CHANGELOG_URL="" to the version log line and the BODY assignment, cut from module-ci.sh.
+if command -v git >/dev/null 2>&1; then
+    CW="$SCRATCH/changelog"; mkdir -p "$CW"
+    {   echo 'set -euo pipefail'
+        sed -n '/^log() {/p; /^die() {/p; /^load_conf() {/,/^}/p' "$ROOT/.forgejo/module-ci.sh"
+        echo 'SERVER_URL=https://forge.example.invalid REPOSITORY=owner/HMA-OSS; load_conf "$CONF"'
+        echo 'VERSION=main-1111111-ci9 TAG=vmain-1111111-ci9 VC=7 RUN_NUMBER=9 DESC="" ZIP_NAME=m.zip UPDATE_URL=https://forge.example.invalid/u.json'
+        echo 'ZIP_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        sed -n '/^CHANGELOG_URL=""$/,/^log "version /p' "$ROOT/.forgejo/module-ci.sh"
+        sed -n '/^BODY=/,/^REQ=/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
+        echo 'printf "%s\n" "$CHANGELOG_URL" > "$REL/url"; printf "%s\n" "$BODY" > "$REL/body"'
+    } > "$CW/cl.sh"
+    gc() { git -C "$CW/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
+    (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+        git init -q "$CW/repo" && gc symbolic-ref HEAD refs/heads/main &&
+        gc commit -q --allow-empty -m base && gc tag vmain-0000000-ci1 &&
+        gc commit -q --allow-empty -m 'update.json: main-0000000-ci1 (versionCode 1)' && gc rev-parse HEAD > "$CW/ci" &&
+        gc commit -q --allow-empty -m 'Fix one' && gc tag oss-200 &&
+        gc commit -q --allow-empty -m 'Add two' && gc rev-parse HEAD > "$CW/src" &&
+        git init -q "$CW/untagged" && git -C "$CW/untagged" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one &&
+        git -C "$CW/untagged" rev-parse HEAD > "$CW/untagged-src"
+    ) > "$CW/setup.log" 2>&1 || sed 's/^/changelog setup: /' "$CW/setup.log"
+    # cl <repo> <src sha>: runs the cut in the repo; output in $CW/rel
+    cl() { rm -rf "$CW/rel"; mkdir -p "$CW/rel"
+        (cd "$1" && env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null CONF="$CONF" REL="$CW/rel" SRC_SHA="$2" bash "$CW/cl.sh") > "$CW/err" 2>&1; }
+    check "release changelog: section cut from module-ci.sh" grep -q '^CHANGELOG_URL=""' "$CW/cl.sh"
+    cl "$CW/repo" "$(cat "$CW/src")"; rc=$?
+    check "release changelog: exit 0" [ "$rc" = 0 ]
+    [ "$rc" = 0 ] || sed 's/^/changelog err: /' "$CW/err"
+    check "release changelog: update.json changelog is the release's changelog.md" \
+        grep -qxF 'https://forge.example.invalid/owner/HMA-OSS/releases/download/vmain-1111111-ci9/changelog.md' "$CW/rel/url"
+    check "release changelog: commits since the previous release tag, newest first, no update.json commit" sh -c '
+        [ "$(grep "^- " "$1" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Add two" "- Fix one")" ] &&
+        grep -qx "Changes since vmain-0000000-ci1:" "$1"' _ "$CW/rel/changelog.md"
+    check "release changelog: release body keeps its lines first and ends with the list" sh -c '
+        head -n1 "$1" | grep -q "^Built by module-release #9 " && grep -qx "sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  m.zip" "$1" &&
+        [ "$(tail -n 2 "$1" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Add two" "- Fix one")" ]' _ "$CW/rel/body"
+    cl "$CW/repo" "$(cat "$CW/ci")"; rc=$?
+    check "release changelog, only an update.json commit since the tag: exit 0, not empty" sh -c '
+        [ "$1" = 0 ] && grep -qx -- "- no source changes (rebuild)" "$2"' _ "$rc" "$CW/rel/changelog.md"
+    cl "$CW/untagged" "$(cat "$CW/untagged-src")"; rc=$?
+    check "release changelog, no earlier release tag: exit 0, not empty" sh -c '
+        [ "$1" = 0 ] && grep -qx -- "- first release from this repository" "$2"' _ "$rc" "$CW/rel/changelog.md"
+else
+    echo "SKIP release changelog: no git"
+fi
+
 echo "passed $PASS failed $FAIL"
 [ "$FAIL" = 0 ]

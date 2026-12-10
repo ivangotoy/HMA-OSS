@@ -22,6 +22,10 @@
 #   UPDATE_JSON_PATH                update.json path in main (default .forgejo/update.json)
 #   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
 #   CHANGELOG_PATH                  changelog file in the tree ("" = none)
+#   CHANGELOG_FROM_GIT              1 = the changelog lists the first-parent commit subjects of main since
+#                                   the previous release tag (without the update.json commits): release
+#                                   asset changelog.md, update.json changelog, end of the release body
+#                                   (wins over CHANGELOG_PATH)
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
 #   prebuilt()                      instead of upstream check + build: puts an upstream release zip at
 #                                   "$OUT/module.zip" and a one-line source note in "$OUT/upstream-desc"
@@ -63,7 +67,7 @@ print(d)' "$1"; }
 pack_paths() { (cd "$WORK" && zip -qr9 -X "$OUT/module.zip" "$@" -x '*/.gitkeep'); }
 load_conf() {
     UPSTREAM_URL="" UPSTREAM_BRANCH="" ZIP_PREFIX="${REPOSITORY#*/}" VERSION_CODE_FLOOR=0 VERSION_CODE_OFFSET=0
-    UPDATE_JSON_PATH=".forgejo/update.json" SYNC_ROOT_PROP="" CHANGELOG_PATH=""
+    UPDATE_JSON_PATH=".forgejo/update.json" SYNC_ROOT_PROP="" CHANGELOG_PATH="" CHANGELOG_FROM_GIT=""
     # the hooks come from the conf only, never from functions the caller exported
     unset -f build prebuilt release_files
     . "$1"
@@ -204,6 +208,22 @@ CHANGELOG_URL=""
 if [ -n "$CHANGELOG_PATH" ] && git cat-file -e "$SRC_SHA:$CHANGELOG_PATH" 2>/dev/null; then
     CHANGELOG_URL="$SERVER_URL/$REPOSITORY/raw/commit/$SRC_SHA/$CHANGELOG_PATH"
 fi
+# changes since the previous release of this pipeline (its tags end in -ci<run number>; upstream's tags do
+# not): never empty, an empty changelog makes root managers refuse the update
+CHANGES_HEAD="" CHANGES=""
+if [ -n "$CHANGELOG_FROM_GIT" ]; then
+    PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*-ci[0-9]*' "$SRC_SHA" 2>/dev/null || true)"
+    if [ -n "$PREV_TAG" ]; then
+        SUBJECTS="$(git log --first-parent --format='- %s (%h)' "$PREV_TAG..$SRC_SHA")"
+        CHANGES="$(printf '%s\n' "$SUBJECTS" | grep -v -e '^- update\.json: ' -e '^$' || true)"
+        CHANGES_HEAD="Changes since $PREV_TAG:"
+        CHANGES="${CHANGES:-- no source changes (rebuild)}"
+    else
+        CHANGES_HEAD="Changes:" CHANGES="- first release from this repository"
+    fi
+    printf '# %s %s\n\n%s\n\n%s\n' "$ZIP_PREFIX" "$VERSION" "$CHANGES_HEAD" "$CHANGES" > "$REL/changelog.md"
+    CHANGELOG_URL="$SERVER_URL/$REPOSITORY/releases/download/$TAG/changelog.md"
+fi
 log "version $VERSION versionCode $VC tag $TAG"
 
 python3 -I - "$REL/module.zip" "$REL/$ZIP_NAME" "$VERSION" "$VC" "$UPDATE_URL" <<'PY'
@@ -284,6 +304,7 @@ trap cleanup EXIT
 [ "$(http_code "/tags/$TAG")" = 404 ] || die "tag $TAG exists (or the check failed)"
 BODY="$(printf 'Built by module-release #%s from %s (%s).\nversionCode %s\nsha256 %s  %s\nupdateJson %s' \
     "$RUN_NUMBER" "${SRC_SHA:0:12}" "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL")"
+[ -z "$CHANGES" ] || BODY="$BODY"$'\n\n'"$CHANGES_HEAD"$'\n'"$CHANGES"
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"tag_name":sys.argv[1],"target_commitish":"main","name":sys.argv[2],"body":sys.argv[3],"draft":True}))' "$TAG" "$ZIP_PREFIX $VERSION" "$BODY")"
 DRAFT_REQUESTED=1
 RELEASE_ID="$(api POST /releases -H 'Content-Type: application/json' -d "$REQ" | jget id)"
@@ -294,6 +315,12 @@ log "downloading back $ASSET_URL"
 curl -sSL --connect-timeout 30 --max-time 600 --fail-with-body -H "@$AUTH_H" -o "$REL/back.zip" "$ASSET_URL"
 [ "$(sha "$REL/back.zip")" = "$ZIP_SHA" ] || die "downloaded asset sha256 differs"
 unzip -tq "$REL/back.zip" >/dev/null || die "downloaded asset fails zip test"
+if [ -n "$CHANGELOG_FROM_GIT" ]; then
+    CL_ID="$(api POST "/releases/$RELEASE_ID/assets?name=changelog.md" -F "attachment=@$REL/changelog.md" | jget id)"
+    CL_ASSET_URL="$(api GET "/releases/$RELEASE_ID/assets/$CL_ID" | jget browser_download_url)"
+    curl -sSL --connect-timeout 30 --max-time 600 --fail-with-body -H "@$AUTH_H" -o "$REL/back-changelog.md" "$CL_ASSET_URL"
+    cmp -s "$REL/changelog.md" "$REL/back-changelog.md" || die "downloaded changelog differs"
+fi
 
 # publish at the built commit
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"draft":False,"target_commitish":sys.argv[1]}))' "$SRC_SHA")"
@@ -303,6 +330,10 @@ TAG_SHA="$(api GET "/tags/$TAG" | jget commit.sha)"
 [ "$TAG_SHA" = "$SRC_SHA" ] || die "published tag $TAG points at $TAG_SHA, expected $SRC_SHA"
 for i in 1 2 3 4 5; do curl -fsSL --connect-timeout 30 --max-time 600 -o "$REL/anon.zip" "$ZIP_URL" && break; sleep 5; done
 [ "$(sha "$REL/anon.zip")" = "$ZIP_SHA" ] || die "anonymous download of $ZIP_URL differs"
+if [ -n "$CHANGELOG_FROM_GIT" ]; then
+    for i in 1 2 3 4 5; do curl -fsSL --connect-timeout 30 --max-time 600 -o "$REL/anon-changelog.md" "$CHANGELOG_URL" && break; sleep 5; done
+    cmp -s "$REL/changelog.md" "$REL/anon-changelog.md" || die "anonymous download of $CHANGELOG_URL differs"
+fi
 log "published $TAG"
 
 # update.json (and the fork-owned module.prop) in main
