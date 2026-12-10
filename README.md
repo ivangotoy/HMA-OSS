@@ -75,7 +75,7 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 
 ### Build and test
 
-- Offline tests of the release scripts and the module shell scripts: `sh .forgejo/tests/run.sh` (needs bash, python3 and git).
+- Offline tests of the release scripts and the module shell scripts: `sh .forgejo/tests/run.sh` (needs bash, python3 and git). The `tests` workflow ([`.forgejo/workflows/tests.yml`](.forgejo/workflows/tests.yml)) runs them on every push to `main`.
 - JVM unit tests: `./gradlew :common:testDebugUnitTest :zygote:testDebugUnitTest :app:testDebugUnitTest` (JDK 21, Android SDK, a `local.properties` file (an empty one works) and the usual debug keystore `~/.android/debug.keystore`).
 - Module zip: `./gradlew prebuild :app:assemble :zygote:assemble` writes `zygote/build/outputs/magisk/release/*.zip`; the signing key comes from `local.properties` (`storePassword`, `keyAlias`, `keyPassword`, `fileDir`).
 - Dependencies are checked against [`gradle/verification-metadata.xml`](gradle/verification-metadata.xml). After adding or updating a dependency, regenerate it from an empty Gradle home: `./gradlew --write-verification-metadata sha256 prebuild :app:assemble :zygote:assemble :app:testDebugUnitTest :common:testDebugUnitTest :zygote:testDebugUnitTest`.
