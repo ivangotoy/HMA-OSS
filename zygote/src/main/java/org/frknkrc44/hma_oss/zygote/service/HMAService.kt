@@ -640,8 +640,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
             // the rename replaced the watched file: watch the new one (a watch added while there was
             // no config.json yet watches nothing either)
             if (this::configFileListener.isInitialized) {
-                configFileListener.stopWatching()
-                configFileListener.startWatching()
+                configFileListener.restartWatching()
             }
 
             // remove filter counts for apps if they are not in config
@@ -725,8 +724,8 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
                     // the package may be installed in another user only
                     val resolveAppInfo: () -> ApplicationInfo? = {
                         binderLocalScope {
-                            UserManagerUtils.userIds.asList().firstNotNullOfOrNull { id ->
-                                runCatching { pms.getPackageInfoCompat(packageName, 0L, id)?.applicationInfo }.getOrNull()
+                            firstInAnyUser(UserManagerUtils.userIds.asList()) { id ->
+                                pms.getPackageInfoCompat(packageName, 0L, id)?.applicationInfo
                             }
                         }
                     }
@@ -740,10 +739,12 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
 
                     // the GMS check runs after the presets: keep its result in the saved cache too
                     synchronized(presetCacheLock) {
-                        if (RiskyPackageUtils.instance.appHasGMSConnection(packageName, true) &&
-                            dataHolder.presetCache.riskyPackageCache.add(packageName)) {
-                            writePresetCache()
-                        }
+                        addThenSave(
+                            dataHolder.presetCache.riskyPackageCache,
+                            packageName,
+                            RiskyPackageUtils.instance.appHasGMSConnection(packageName, true),
+                            { writePresetCache() },
+                        )
                     }
                 }
                 Intent.ACTION_PACKAGE_REMOVED -> {
@@ -982,4 +983,19 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
     }
 
     override fun getUserProfiles() = binderLocalScope { UserManagerUtils.userIds }
+}
+
+/** The first answer of [lookup] over [userIds]: a user whose lookup fails or finds nothing is skipped. */
+internal inline fun <T> firstInAnyUser(userIds: List<Int>, lookup: (Int) -> T?): T? =
+    userIds.firstNotNullOfOrNull { id -> runCatching { lookup(id) }.getOrNull() }
+
+/** Adds [packageName] to [cache] when it [qualifies] and [save]s the cache when that changed it. */
+internal inline fun addThenSave(cache: MutableSet<String>, packageName: String, qualifies: Boolean, save: () -> Unit) {
+    if (qualifies && cache.add(packageName)) save()
+}
+
+/** Watches the file again: an observer keeps watching the file it started on, not one renamed over it. */
+internal fun FileObserver.restartWatching() {
+    stopWatching()
+    startWatching()
 }
