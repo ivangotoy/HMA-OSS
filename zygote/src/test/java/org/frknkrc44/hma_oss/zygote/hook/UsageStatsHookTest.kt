@@ -20,11 +20,7 @@ class UsageStatsHookTest {
     private val hidden = "made.up.hidden"
     private val visible = "made.up.visible"
 
-    private fun kept(events: List<Event>, includeTaskRoots: Boolean) = keptUsageEvents(
-        events,
-        { it.packageName },
-        if (includeTaskRoots) Event::taskRootPackage else null,
-    ) { it == hidden }
+    private fun kept(events: List<Event>) = keptUsageEvents(events, { it.packageName }, { it.taskRootPackage }) { it == hidden }
 
     private fun pool(kept: List<Event>) = usageEventsStringPool(kept) {
         listOf(it.packageName, it.className, it.taskRootPackage, it.taskRootClass)
@@ -33,19 +29,14 @@ class UsageStatsHookTest {
     @Test
     fun eventOfAHiddenAppIsDropped() {
         val events = listOf(Event(hidden, "$hidden.Main"), Event(visible, "$visible.Main"))
-        assertEquals(listOf(events[1]), kept(events, includeTaskRoots = false))
+        assertEquals(listOf(events[1]), kept(events))
     }
 
+    /** As upstream judges it: the task root counts whether or not the service sends it to the caller. */
     @Test
-    fun eventInATaskRootedAtAHiddenAppIsDroppedWhenTaskRootsAreSent() {
-        val events = listOf(Event(visible, "$visible.Main", hidden, "$hidden.Main"))
-        assertEquals(emptyList<Event>(), kept(events, includeTaskRoots = true))
-    }
-
-    @Test
-    fun taskRootsAreNotJudgedWhenTheyAreNotSent() {
-        val events = listOf(Event(visible, "$visible.Main", hidden, "$hidden.Main"))
-        assertEquals(events, kept(events, includeTaskRoots = false))
+    fun eventInATaskRootedAtAHiddenAppIsDropped() {
+        val events = listOf(Event(visible, "$visible.Main", hidden, "$hidden.Main"), Event(visible, "$visible.Main"))
+        assertEquals(listOf(events[1]), kept(events))
     }
 
     /**
@@ -61,7 +52,7 @@ class UsageStatsHookTest {
         )
         assertArrayEquals(
             arrayOf(launcher, "$launcher.Home", visible, "$visible.Main"),
-            pool(kept(events, includeTaskRoots = true)),
+            pool(kept(events)),
         )
     }
 }

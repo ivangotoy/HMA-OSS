@@ -207,19 +207,16 @@ class UsageStatsHook : IFrameworkHook {
         val isHookEnabled = service.isHookEnabled(caller)
         if (!isHookEnabled) return
 
-        // task roots are sent only when the service included them; a kept event must not name a hidden one
+        // an event in a task rooted at a hidden app is dropped too, whether or not the task roots are
+        // sent; the pool holds the task root strings only when the service sends them
         val includeTaskRoots = getObjectField(events, "mIncludeTaskRoots") as? Boolean ?: false
+        val taskRootPackageField = getDeclaredField(UsageEvents.Event::class.java, "mTaskRootPackage")
         val taskRootFields = if (includeTaskRoots) {
-            arrayOf("mTaskRootPackage", "mTaskRootClass").map { getDeclaredField(UsageEvents.Event::class.java, it) }
+            listOf(taskRootPackageField, getDeclaredField(UsageEvents.Event::class.java, "mTaskRootClass"))
         } else {
             emptyList()
         }
-        val taskRootPackageOf: ((UsageEvents.Event) -> String?)? = if (includeTaskRoots) {
-            { taskRootFields[0].get(it) as? String }
-        } else {
-            null
-        }
-        val filtered = keptUsageEvents(eventsList, { it.packageName }, taskRootPackageOf) {
+        val filtered = keptUsageEvents(eventsList, { it.packageName }, { taskRootPackageField.get(it) as? String }) {
             service.shouldHide(caller, it)
         }
 
@@ -247,17 +244,14 @@ class UsageStatsHook : IFrameworkHook {
     }
 }
 
-/**
- * The events a caller is sent: an event is dropped when its package is hidden, or, when the service
- * included task roots ([taskRootPackageOf] not null), when its task root package is.
- */
+/** The events a caller is sent: an event is dropped when its package or its task root package is hidden. */
 internal inline fun <E> keptUsageEvents(
     events: List<E>,
     packageOf: (E) -> String?,
-    noinline taskRootPackageOf: ((E) -> String?)?,
+    taskRootPackageOf: (E) -> String?,
     isHidden: (String?) -> Boolean,
 ): MutableList<E> = events.filterTo(mutableListOf()) {
-    !isHidden(packageOf(it)) && !(taskRootPackageOf != null && isHidden(taskRootPackageOf(it)))
+    !isHidden(packageOf(it)) && !isHidden(taskRootPackageOf(it))
 }
 
 /** The string pool sent with the kept events: every string they reference and no other, sorted. */
