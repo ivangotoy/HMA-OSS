@@ -20,6 +20,10 @@ abstract class GenerateTranslatorsTask : DefaultTask() {
     @get:Internal
     abstract val crowdinApiKey: Property<String>
 
+    // fork: .forgejo/translators.json, read when there is no Crowdin key
+    @get:InputFile
+    abstract val pinnedTranslators: RegularFileProperty
+
     @TaskAction
     fun run() {
         val translatorsMap = mutableMapOf(
@@ -41,8 +45,21 @@ abstract class GenerateTranslatorsTask : DefaultTask() {
                 setRequestProperty("authorization", "Bearer $apiKey")
             }
         } else {
-            val url = URL("https://github.com/frknkrc44/HMA-OSS/releases/latest/download/translators.json")
-            url.openConnection() as HttpURLConnection
+            // fork: the reviewed copy in the tree, not a download of upstream's latest release asset;
+            // a missing or malformed copy fails the build instead of shipping the built-in name alone
+            val pinned = JsonParser.parseString(pinnedTranslators.get().asFile.readText()).asJsonObject
+            check(pinned.size() > 0) { "${pinnedTranslators.get().asFile} names no translator" }
+            pinned.keySet().forEach {
+                val value = pinned.get(it)
+                check(value.isJsonPrimitive && value.asJsonPrimitive.isString && value.asString.startsWith("https://")) {
+                    "${pinnedTranslators.get().asFile}: the avatar of $it is not an https URL"
+                }
+                translatorsMap[it] = value.asString
+            }
+            val outFile = outputDir.get().file("translators.json").asFile
+            outFile.parentFile.mkdirs()
+            outFile.writeText(JSONObject(translatorsMap).toJSONString())
+            return
         }
 
         // add timeouts
@@ -84,8 +101,6 @@ abstract class GenerateTranslatorsTask : DefaultTask() {
                     }
                 }
             }
-        } else {
-            json.keySet().forEach { translatorsMap[it] = json.get(it).asString }
         }
 
         val translatorJson = JSONObject(translatorsMap).toJSONString()
@@ -99,6 +114,7 @@ val generateTranslators = tasks.register<GenerateTranslatorsTask>("generateTrans
     description = "Generate translators JSON"
     crowdinProjectId.set(rootProject.extra["crowdinProjectId"] as String)
     crowdinApiKey.set(rootProject.extra["crowdinApiKey"] as String)
+    pinnedTranslators.set(rootProject.layout.projectDirectory.file(".forgejo/translators.json"))
 }
 
 androidComponents {

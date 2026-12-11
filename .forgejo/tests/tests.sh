@@ -763,5 +763,54 @@ else
     echo "SKIP zip rewrite: no python3 or unzip"
 fi
 
+# translators list: a build without a Crowdin key puts the reviewed copy .forgejo/translators.json into
+# the manager's assets, never a download of upstream's latest release asset, and stops when the copy is
+# missing or malformed (no silent list of the one built-in name). Real: the app's generateTranslators
+# task, run by Gradle offline in a copy of the tree. Needs a JDK (JAVA_HOME), the Android SDK
+# (ANDROID_HOME), a Gradle home that holds the build's dependencies (GRADLE_USER_HOME) and the
+# external/ submodules, so it runs only when asked for (TRANSLATORS_GRADLE_TEST=1).
+if [ -n "${TRANSLATORS_GRADLE_TEST:-}" ] && [ -f "$ROOT/external/AndroidVMTools/gradle/libs.versions.toml" ]; then
+    TG="$SCRATCH/translators"; mkdir -p "$TG/home" "$TG/tmp"
+    (cd "$ROOT" && tar -cf - --exclude=./build --exclude=./app/build --exclude=./common/build --exclude=./stub/build \
+        --exclude=./zygote/build --exclude=./.gradle --exclude=./.ci-home --exclude=./.ci-out .) | (mkdir -p "$TG/repo" && cd "$TG/repo" && tar -xf -)
+    # build.gradle.kts loads local.properties and counts refs/remotes/origin/master
+    : > "$TG/repo/local.properties"
+    git -C "$TG/repo" rev-parse -q --verify refs/remotes/origin/master >/dev/null ||
+        git -C "$TG/repo" update-ref refs/remotes/origin/master HEAD
+    # tg <pinned file content | "missing">: runs the task; its output in $TG/got (removed first)
+    tg() {
+        rm -f "$TG/repo/.forgejo/translators.json" "$TG/got"; rm -rf "$TG/repo/app/build/generated/assets/generateTranslators"
+        [ "$1" = missing ] || printf '%s' "$1" > "$TG/repo/.forgejo/translators.json"
+        (cd "$TG/repo" && env -i PATH=/usr/bin:/bin HOME="$TG/home" TMPDIR="$TG/tmp" JAVA_HOME="${JAVA_HOME:-}" \
+            ANDROID_HOME="${ANDROID_HOME:-}" GRADLE_USER_HOME="${GRADLE_USER_HOME:-}" JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$TG/tmp" \
+            ./gradlew --offline --no-daemon -q :app:generateTranslators) > "$TG/out" 2>&1
+        local rc=$?
+        cp "$TG/repo/app/build/generated/assets/generateTranslators/translators.json" "$TG/got" 2>/dev/null
+        return $rc
+    }
+    PINNED='{"Made-up Translator (madeup1)":"https://example.invalid/a1.png","madeup2":"https://example.invalid/a2.png"}'
+    tg "$PINNED"; rc=$?
+    check "translators: build with the reviewed copy: exit 0" [ "$rc" = 0 ]
+    [ "$rc" = 0 ] || sed 's/^/translators out: /' "$TG/out"
+    check "translators: the asset is the reviewed copy plus the built-in name, nothing downloaded" python3 -I -c '
+import json, sys
+got, pinned = json.load(open(sys.argv[1])), json.loads(sys.argv[2])
+sys.exit(got != dict(pinned, cvnertnc="https://avatars.githubusercontent.com/u/148134890?v=4"))' "$TG/got" "$PINNED"
+    BAD_NAME=(missing "cut short" empty "http avatar" "avatar not a string")
+    BAD=(missing '{"madeup1":"https://example.invalid/a1.png","madeup2":"https://exam' '{}'
+         '{"madeup1":"http://example.invalid/a1.png"}' '{"madeup1":["https://example.invalid/a1.png"]}')
+    for i in "${!BAD[@]}"; do
+        tg "${BAD[$i]}"; rc=$?
+        check "translators: copy ${BAD_NAME[$i]}: the build stops, no asset" sh -c '[ "$1" != 0 ] && [ ! -e "$2" ]' _ "$rc" "$TG/got"
+    done
+    check "translators: the tree holds a reviewed copy (a JSON object of names to https avatar URLs)" python3 -I -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+sys.exit(not (isinstance(d, dict) and d and all(isinstance(v, str) and v.startswith("https://") for v in d.values())))' \
+        "$ROOT/.forgejo/translators.json"
+else
+    echo "SKIP translators: needs TRANSLATORS_GRADLE_TEST=1, JDK, Android SDK, a filled Gradle home and the external/ submodules"
+fi
+
 echo "passed $PASS failed $FAIL"
 [ "$FAIL" = 0 ]
