@@ -75,7 +75,7 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 
 ### Build and test
 
-- Offline tests of the release scripts and the module shell scripts: `sh .forgejo/tests/run.sh` (needs bash, python3 and git). The `tests` workflow ([`.forgejo/workflows/tests.yml`](.forgejo/workflows/tests.yml)) runs them on every push to `main`.
+- Offline tests of the release scripts and the module shell scripts: `sh .forgejo/tests/run.sh` (needs bash, python3 and base64; the cases that need git, unzip or java are skipped without them, and two kinds run only when asked for: the module-ci.sh build-mode cases with `MODULE_CI_BUILD_TEST=1` as root in a container, the translator-list cases with `TRANSLATORS_GRADLE_TEST=1`, a JDK, the Android SDK and a Gradle home that holds the dependencies). The `tests` workflow ([`.forgejo/workflows/tests.yml`](.forgejo/workflows/tests.yml)) runs them on every push to `main`.
 - JVM unit tests: `./gradlew :common:testDebugUnitTest :zygote:testDebugUnitTest :app:testDebugUnitTest` (JDK 21, Android SDK, a `local.properties` file (an empty one works) and the usual debug keystore `~/.android/debug.keystore`).
 - Module zip: `./gradlew prebuild :app:assemble :zygote:assemble` writes `zygote/build/outputs/magisk/release/*.zip`; the signing key comes from `local.properties` (`storePassword`, `keyAlias`, `keyPassword`, `fileDir`).
 - The translator list on the About screen comes from [`.forgejo/translators.json`](.forgejo/translators.json), a reviewed copy of upstream's `translators.json` release asset, refreshed with each upstream merge; a build without a Crowdin key reads it instead of downloading upstream's latest one and stops when it is missing or malformed.
