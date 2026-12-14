@@ -32,7 +32,7 @@
 #   release_files()                 optional, release step: writes extra fork-only files for the
 #                                   update.json commit (in-app update feeds) and lists them in
 #                                   RELEASE_FILES; sees VERSION VC TAG ZIP_NAME ZIP_URL ZIP_SHA ZIP_SIZE
-#                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL
+#                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL CHANGES_HEAD CHANGES
 set -euo pipefail
 # git has no timeout of its own: a fetch/clone/push whose server stops sending fails after
 # 60 s below 1 KiB/s instead of holding the runner until the job timeout (values set by the

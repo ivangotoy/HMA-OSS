@@ -708,7 +708,9 @@ if command -v python3 >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1; then
         echo 'printf "%s\n" "$VERSION" "$VC" "$TAG" "$ZIP_NAME" "$ZIP_URL" > "$REL/vars"'
         echo 'cd "$REL"; mkdir -p .forgejo; CHANGELOG_URL=https://forge.example.invalid/c.md'
         sed -n '/^python3 -I - "\$UPDATE_JSON_PATH"/,/^PY$/p' "$ROOT/.forgejo/module-ci.sh"
-        echo 'BODY=body; git() { :; }'
+        echo 'DESC="" CHANGES_HEAD="${T_CHANGES_HEAD:-}" CHANGES="${T_CHANGES:-}"; git() { :; }'
+        sed -n '/^BODY=/,/^REQ=/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
+        echo 'printf "%s" "$BODY" > "$REL/release-body"'
         sed -n '/^load_conf() {/,/^}/p' "$ROOT/.forgejo/module-ci.sh"
         echo 'load_conf "$CONF"'
         sed -n '/^if declare -F release_files >\/dev\/null; then$/,/^fi$/p' "$ROOT/.forgejo/module-ci.sh"
@@ -751,6 +753,24 @@ PY2
     check "zip rewrite: the in-app update feed opens the release page" sh -c '
         [ "$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))[\"html_url\"])" "$1")" = "$2" ]' \
         _ "$ZW/ok/rel/.forgejo/app-update.json" https://forge.example.invalid/owner/HMA-OSS/releases/tag/vmain-abc1234-ci9
+    check "zip rewrite, no change list: the in-app update body is the release body" sh -c '
+        [ "$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))[\"body\"], end=\"\")" "$1")" = "$(cat "$2")" ]' \
+        _ "$ZW/ok/rel/.forgejo/app-update.json" "$ZW/ok/rel/release-body"
+    # the update dialog shows the body as plain text: the change list first, then the build lines
+    mkzip "$ZW/changes" "$PROP"
+    T_CHANGES_HEAD="Changes since vmain-abc1234-ci3:" T_CHANGES="$(printf '%s\n' '- Add two (1234567)' '- Fix one (89abcde)')" zr "$ZW/changes"; rc=$?
+    check "zip rewrite, change list: exit 0" [ "$rc" = 0 ]
+    check "zip rewrite, change list: the in-app update body starts with the list, then the release body's build lines" python3 -I -c '
+import hashlib, json, sys
+body = json.load(open(sys.argv[1]))["body"]
+rel = open(sys.argv[2]).read()
+sha = hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()
+lst = "Changes since vmain-abc1234-ci3:\n- Add two (1234567)\n- Fix one (89abcde)"
+top = rel[:rel.index("\n\n")]
+sys.exit(not (body == lst + "\n\n" + top and top.startswith("Built by module-release #9 ")
+              and "\nsha256 %s  HMA-OSS-ZYGISK-vmain-abc1234-ci9.zip\n" % sha in top + "\n"
+              and rel == top + "\n\n" + lst))' \
+        "$ZW/changes/rel/.forgejo/app-update.json" "$ZW/changes/rel/release-body" "$ZW/changes/rel/HMA-OSS-ZYGISK-vmain-abc1234-ci9.zip"
     mkzip "$ZW/add" "$(printf '%s\n' 'id=hma_oss_zygisk' 'version=main-abc1234' 'versionCode=10')"; T_OFFSET=5 zr "$ZW/add"; rc=$?
     check "zip rewrite, no updateJson and an offset: updateJson appended, versionCode + offset" sh -c '
         [ "$1" = 0 ] && [ "$(unzip -p "$2" module.prop | tail -n 2)" = "$(printf "%s\n" "versionCode=15" "updateJson=https://forge.example.invalid/owner/HMA-OSS/raw/branch/main/.forgejo/update.json")" ]' \
