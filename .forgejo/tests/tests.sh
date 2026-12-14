@@ -670,8 +670,9 @@ else
     no "release step: its curl of module-ci.sh runs without RELEASE_TOKEN, FORGEJO_TOKEN, GITHUB_TOKEN in its environment, module-ci.sh gets them: got $SW_GOT $(tail -n 1 "$SW/err")"
 fi
 
-# release changelog: root managers show update.json's changelog and the manager app shows the release body;
-# both list the commits since the previous release tag of this pipeline (not upstream's oss-* tags),
+# release changelog: root managers show update.json's changelog, the release page shows the release body and the manager app
+# shows app-update.json's body (release_files: the list first, see the zip rewrite cases);
+# all three list the commits since the previous release tag of this pipeline (not upstream's oss-* tags),
 # without the update.json commits, and are never empty. Real: load_conf, the conf, the section from
 # CHANGELOG_URL="" to the version log line and the BODY assignment, cut from module-ci.sh.
 if command -v git >/dev/null 2>&1; then
