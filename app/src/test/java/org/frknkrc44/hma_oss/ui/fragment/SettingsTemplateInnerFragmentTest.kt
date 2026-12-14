@@ -22,8 +22,7 @@ class SettingsTemplateInnerFragmentTest {
 
         val process = SettingsTemplateInnerFragment::class.java.declaredMethods
             .first { it.name == "processIncomingSetting" }.apply { isAccessible = true }
-        // the method takes the edited entry, and since the fix also the entry it started from
-        if (process.parameterCount == 2) process.invoke(fragment, edited, original) else process.invoke(fragment, edited)
+        process.invoke(fragment, edited, original)
     }
 
     @Test
