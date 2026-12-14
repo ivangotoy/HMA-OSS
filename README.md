@@ -1,5 +1,6 @@
 <div align="center">
   <h2>HMA-OSS</h2>
+  <p>This is a fork with its own releases: get the module from its <a href="https://git.digtvbg.com/ivangotoy/HMA-OSS/releases">releases page</a> and read <a href="#about-this-fork">About this fork</a> before you install it.</p>
 
   <img src="HideMyAss-OSS.svg" alt="HMA-OSS Logo" style="max-width:360px;width:60%;height:auto;">
 
