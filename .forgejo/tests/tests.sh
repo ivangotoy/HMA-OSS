@@ -32,10 +32,22 @@ case " $* " in *" :app:assemble "*) [ -z "${STUB_FAIL_APP:-}" ] || exit 1 ;; esa
 case " $* " in *" :zygote:assemble "*)
     stat -c '%a' "$HOME/key.jks" local.properties > "$STUB_LOG.perm"
     cp local.properties "$STUB_LOG.props"
+    printf '%s\n' "${ANDROID_USER_HOME:-}" > "$STUB_LOG.auh"
+    [ -f "${ANDROID_USER_HOME:-/nonexistent}/debug.keystore" ] && echo yes > "$STUB_LOG.debugks"
     mkdir -p zygote/build/outputs/magisk/release
     echo zip > zygote/build/outputs/magisk/release/module-release.zip ;;
 esac
+# a failing JVM test fails the Gradle start after the zip was assembled
+case " $* " in *":testDebugUnitTest "*) [ -z "${STUB_FAIL_TEST:-}" ] || exit 1 ;; esac
 EOF
+    # keytool stub (the JDK's, as build() calls it): records its argv and writes the keystore
+    mkdir -p "$W/jdk/bin"
+    cat > "$W/jdk/bin/keytool" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$STUB_LOG.keytool"
+while [ $# -gt 0 ]; do [ "$1" = -keystore ] && echo made-up-keystore > "$2"; shift; done
+EOF
+    chmod +x "$W/jdk/bin/keytool"
 }
 
 # runs build() as module-ci.sh build-user does: a bash with set -euo pipefail that exits after build
@@ -43,7 +55,7 @@ run_build() {
     # fixed system PATH, like the CI image: an inherited PATH can resolve python3 to a per-user
     # version-manager shim that fails under env -i with the fake HOME
     (cd "$W" && env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$W/home" OUT="$W/out" STUB_LOG="$W/gradle.log" \
-        STUB_FAIL_APP="${STUB_FAIL_APP:-}" JAVA_HOME_21=/made-up/jdk \
+        STUB_FAIL_APP="${STUB_FAIL_APP:-}" STUB_FAIL_TEST="${STUB_FAIL_TEST:-}" JAVA_HOME_21="$W/jdk" \
         SIGN_KEYSTORE_B64="$(printf 'made-up keystore bytes' | base64)" SIGN_KEY_ALIAS="${T_ALIAS:-alias1}" \
         SIGN_STORE_PASSWORD="${T_STOREPW:-storepw1}" SIGN_KEY_PASSWORD="${T_KEYPW:-keypw1}" \
         SERVER_URL="${T_SERVER:-https://forge.example.invalid}" REPOSITORY="${T_REPO:-owner/HMA-OSS}" \
@@ -54,9 +66,14 @@ run_build() {
 make_work ok; run_build; rc=$?
 check "build: exit 0" [ "$rc" = 0 ]
 check "build: module.zip in OUT" [ -f "$W/out/module.zip" ]
-# one Gradle start for prebuild and both assembles (each start configures the whole build again)
-check "build: one gradlew run for prebuild, :app:assemble and :zygote:assemble" \
-    sh -c '[ "$(wc -l < "$1")" = 1 ] && grep -qx -- "--no-daemon prebuild :app:assemble :zygote:assemble" "$1"' _ "$W/gradle.log"
+# one Gradle start for prebuild, both assembles and the JVM unit tests of app, common and zygote (each
+# start configures the whole build again)
+check "build: one gradlew run for prebuild, :app:assemble, :zygote:assemble and the three testDebugUnitTest tasks" \
+    sh -c '[ "$(wc -l < "$1")" = 1 ] && grep -qx -- "--no-daemon prebuild :app:assemble :zygote:assemble :app:testDebugUnitTest :common:testDebugUnitTest :zygote:testDebugUnitTest" "$1"' _ "$W/gradle.log"
+check "build: a throwaway debug keystore in HOME/.android (ANDROID_USER_HOME) before gradle" sh -c '
+    [ "$(cat "$1.auh")" = "$2/.android" ] && [ "$(cat "$1.debugks")" = yes ] &&
+    [ "$(cat "$1.keytool")" = "-genkeypair -keystore $2/.android/debug.keystore -storetype PKCS12 -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Android Debug,O=Android,C=US -storepass android -keypass android" ]' \
+    _ "$W/gradle.log" "$W/home"
 check "build: key.jks and local.properties are 0600 during gradle" [ "$(tr "\n" " " 2>/dev/null < "$W/gradle.log.perm")" = "600 600 " ]
 check "build: key.jks removed after success" [ ! -e "$W/home/key.jks" ]
 check "build: local.properties removed after success" [ ! -e "$W/local.properties" ]
@@ -77,6 +94,17 @@ make_work fail; STUB_FAIL_APP=1 run_build; rc=$?
 check "failed gradle step: build fails" [ "$rc" != 0 ]
 check "failed gradle step: key.jks removed" [ ! -e "$W/home/key.jks" ]
 check "failed gradle step: local.properties removed" [ ! -e "$W/local.properties" ]
+
+# a failing JVM unit test stops the build before the zip reaches OUT
+make_work testfail; STUB_FAIL_TEST=1 run_build; rc=$?
+check "failed unit test: build fails" [ "$rc" != 0 ]
+check "failed unit test: no module.zip in OUT" [ ! -e "$W/out/module.zip" ]
+check "failed unit test: key.jks and local.properties removed" sh -c '[ ! -e "$1/home/key.jks" ] && [ ! -e "$1/local.properties" ]' _ "$W"
+
+# a debug keystore already in HOME/.android is used as it is (keytool would refuse the existing alias)
+make_work debugks; mkdir -p "$W/home/.android"; echo kept > "$W/home/.android/debug.keystore"; run_build; rc=$?
+check "existing debug keystore: build exit 0, keystore kept, no keytool run" sh -c '
+    [ "$1" = 0 ] && [ "$(cat "$2/home/.android/debug.keystore")" = kept ] && [ ! -e "$2/gradle.log.keytool" ]' _ "$rc" "$W"
 
 # local.properties is read by java.util.Properties; plain secrets give the same bytes as before
 check "plain secrets: local.properties bytes unchanged" cmp -s "$SCRATCH/ok/gradle.log.props" \
