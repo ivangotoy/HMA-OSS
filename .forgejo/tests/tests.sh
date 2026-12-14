@@ -763,6 +763,48 @@ else
     echo "SKIP zip rewrite: no python3 or unzip"
 fi
 
+# translators list content: .forgejo/translators.json goes into the manager's assets and the About
+# screen loads every value as an avatar image, so the tree's copy must be a non-empty JSON object of
+# names to https URLs on the two reviewed avatar hosts (GitHub and Crowdin). A refresh that brings
+# another host is a reviewed change of TR_HOSTS below. Real: the tree's copy; made-up copies for the
+# cases that must be refused.
+TR_HOSTS="avatars.githubusercontent.com crowdin-static.cf-downloads.crowdin.com"
+tr_ok() {
+    python3 -I -c '
+import json, sys
+from urllib.parse import urlsplit
+hosts = sys.argv[2].split()
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except ValueError:
+    sys.exit(1)
+def good(v):
+    if not isinstance(v, str): return False
+    u = urlsplit(v)
+    return u.scheme == "https" and u.hostname in hosts and u.netloc == u.hostname
+sys.exit(not (isinstance(d, dict) and d and all(good(v) for v in d.values())))' "$1" "$TR_HOSTS"
+}
+tr_bad() { ! tr_ok "$1"; }
+if command -v python3 >/dev/null 2>&1; then
+    check "translators.json: the tree's copy is a non-empty JSON object of https avatar URLs on $TR_HOSTS" tr_ok "$ROOT/.forgejo/translators.json"
+    TW="$SCRATCH/trcopy"; mkdir -p "$TW"
+    printf '%s' '{"Made-up Translator (madeup1)":"https://avatars.githubusercontent.com/u/1?v=4","madeup2":"https://crowdin-static.cf-downloads.crowdin.com/avatar/1/medium/a.png"}' > "$TW/good"
+    check "translators.json: a made-up copy on both reviewed hosts is accepted" tr_ok "$TW/good"
+    TR_BAD_NAME=("other host" "http avatar" "avatar not a string" "empty object" "list, not object" "cut short"
+                 "user part before a reviewed host" "port on a reviewed host")
+    TR_BAD=('{"madeup1":"https://example.invalid/a.png"}' '{"madeup1":"http://avatars.githubusercontent.com/u/1"}'
+            '{"madeup1":["https://avatars.githubusercontent.com/u/1"]}' '{}' '["https://avatars.githubusercontent.com/u/1"]'
+            '{"madeup1":"https://avatars.githubusercontent.com/u/1","madeup2":"https://ava'
+            '{"madeup1":"https://avatars.githubusercontent.com@example.invalid/a.png"}'
+            '{"madeup1":"https://avatars.githubusercontent.com:8443/u/1"}')
+    for i in "${!TR_BAD[@]}"; do
+        printf '%s' "${TR_BAD[$i]}" > "$TW/bad$i"
+        check "translators.json: copy refused: ${TR_BAD_NAME[$i]}" tr_bad "$TW/bad$i"
+    done
+else
+    echo "SKIP translators.json content: no python3"
+fi
+
 # translators list: a build without a Crowdin key puts the reviewed copy .forgejo/translators.json into
 # the manager's assets, never a download of upstream's latest release asset, and stops when the copy is
 # missing or malformed (no silent list of the one built-in name). Real: the app's generateTranslators
@@ -803,11 +845,6 @@ sys.exit(got != dict(pinned, cvnertnc="https://avatars.githubusercontent.com/u/1
         tg "${BAD[$i]}"; rc=$?
         check "translators: copy ${BAD_NAME[$i]}: the build stops, no asset" sh -c '[ "$1" != 0 ] && [ ! -e "$2" ]' _ "$rc" "$TG/got"
     done
-    check "translators: the tree holds a reviewed copy (a JSON object of names to https avatar URLs)" python3 -I -c '
-import json, sys
-d = json.load(open(sys.argv[1]))
-sys.exit(not (isinstance(d, dict) and d and all(isinstance(v, str) and v.startswith("https://") for v in d.values())))' \
-        "$ROOT/.forgejo/translators.json"
 else
     echo "SKIP translators: needs TRANSLATORS_GRADLE_TEST=1, JDK, Android SDK, a filled Gradle home and the external/ submodules"
 fi
