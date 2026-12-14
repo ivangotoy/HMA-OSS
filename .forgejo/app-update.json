@@ -1,6 +1,6 @@
 {
-  "tag_name": "main-40f3457b",
-  "name": "HMA-OSS main-40f3457b-ci22",
-  "body": "Built by module-release #22 from 40f3457b86a8 (frknkrc44/HMA-OSS@future 29fbd3bcc285).\nversionCode 7304967\nsha256 da28e20de67bf5436b206c561c8f7eebfb553bec292a68911133041b101275dd  HMA-OSS-ZYGISK-vmain-40f3457b-ci22.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json\n\nChanges since vmain-cb2c5597-ci19:\n- tests: state which tools the offline tests need and which cases are opt-in (40f3457b)\n- build: take the translator list from a reviewed copy, not upstream's latest release (4adacb39)",
-  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/tag/vmain-40f3457b-ci22"
+  "tag_name": "main-d6b4c37d",
+  "name": "HMA-OSS main-d6b4c37d-ci25",
+  "body": "Changes since vmain-40f3457b-ci22:\n- build: run the JVM unit tests in the release build (d6b4c37d)\n- README: say under the title that this fork has its own releases (c003fac9)\n- update dialog: show the list of changes before the build lines (a0bb1d43)\n- tests: check the shipped translator list's avatar hosts in every run (8bbfc354)\n- Merge upstream future (bcda19f) using last merged 29fbd3b as merge base (bfd8f9b4)\n\nBuilt by module-release #25 from d6b4c37d3da0 (frknkrc44/HMA-OSS@future bcda19fd04c5).\nversionCode 7304978\nsha256 c3bf408e68a6869f752dc6ca52b4da343e83b45b50b964cf25bcfabdd4bb2434  HMA-OSS-ZYGISK-vmain-d6b4c37d-ci25.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json",
+  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/tag/vmain-d6b4c37d-ci25"
 }
