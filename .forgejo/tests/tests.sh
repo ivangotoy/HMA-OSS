@@ -898,5 +898,18 @@ else
     echo "SKIP translators: needs TRANSLATORS_GRADLE_TEST=1, JDK, Android SDK, a filled Gradle home and the external/ submodules"
 fi
 
+# module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
+# a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
+# no error line) from a reader that quits after line 1
+PGD="$SCRATCH/pipefail"; mkdir -p "$PGD"
+{ printf 'id=x\nversion=v1-first\n'; awk 'BEGIN { for (i = 0; i < 40000; i++) print "version=v0-dup" }'; } > "$PGD/module.prop"
+pg_out=$(bash -c 'set -euo pipefail; eval "$(sed -n "/^prop_get() /p" "$1")"; v="$(prop_get version "$2")"; echo "v=$v"' _ "$ROOT/.forgejo/module-ci.sh" "$PGD/module.prop" 2>&1); pg_rc=$?
+check "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit" [ "$pg_rc:$pg_out" = "0:v=v1-first" ]
+# module-ci.sh reading a .ci-out/src that ends before its second line (build-user data): judged by the
+# source sha check with its error, not ended in silence by the read under set -e
+printf 'not-a-sha\n' > "$PGD/src"
+src_out=$(OUT="$PGD" bash -c 'set -euo pipefail; eval "$(sed -n "/^die() /p; /^{ read -r SRC_SHA/p; /^\[\[ \"\$SRC_SHA\" =~/p" "$1")"' _ "$ROOT/.forgejo/module-ci.sh" 2>&1); src_rc=$?
+check "release: a .ci-out/src without its second line: stopped by the source sha check, with its error" [ "$src_rc:$src_out" = "1:ERROR: bad source sha" ]
+
 echo "passed $PASS failed $FAIL"
 [ "$FAIL" = 0 ]
