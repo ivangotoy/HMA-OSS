@@ -362,16 +362,19 @@ EOF
     gu() { git -C "$U" -c user.name=u -c user.email=u@example.invalid "$@"; }
     git init -q "$U" && gu symbolic-ref HEAD refs/heads/future && echo up1 > "$U/up.txt" && gu add -A && gu commit -qm up1
     up1="$(gu rev-parse HEAD)"
-    for w in up-merged up-ahead; do
+    # up-prebuilt: a conf that still defines the removed prebuilt() hook gets the upstream check too
+    for w in up-merged up-ahead up-prebuilt; do
         mkdir -p "$B/$w/.forgejo"
         cp "$ROOT/.forgejo/module-ci.sh" "$B/$w/.forgejo/module-ci.sh"
         { printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=future\n' "$U"
-          printf 'build() { echo zip > "$OUT/module.zip"; echo ran > "$OUT/build-ran"; }\n'; } > "$B/$w/.forgejo/module-ci.conf"
+          printf 'build() { echo zip > "$OUT/module.zip"; echo ran > "$OUT/build-ran"; }\n'
+          [ "$w" != up-prebuilt ] || printf 'prebuilt() { echo zip > "$OUT/module.zip"; echo ran > "$OUT/build-ran"; }\n'
+        } > "$B/$w/.forgejo/module-ci.conf"
         git -C "$B/$w" init -q && git -C "$B/$w" fetch -q "$U" future && git -C "$B/$w" checkout -q -b main FETCH_HEAD &&
             git -C "$B/$w" add -A && git -C "$B/$w" -c user.name=t -c user.email=t@example.invalid commit -qm fork
     done
     echo up2 > "$U/up.txt"; gu commit -qam up2; up2="$(gu rev-parse HEAD)"
-    for w in up-merged up-ahead; do
+    for w in up-merged up-ahead up-prebuilt; do
         if [ "$w" = up-merged ]; then gu update-ref refs/heads/future "$up1"; else gu update-ref refs/heads/future "$up2"; fi
         wsha="$(git -C "$B/$w" rev-parse HEAD)"
         : > "$B/argv.log"
@@ -384,9 +387,9 @@ EOF
             check "build mode, upstream already merged: exit 0, builds the dispatched commit" \
                 sh -c '[ "$1" = 0 ] && [ "$(head -n1 "$2")" = "$3" ] && [ -f "$4" ]' _ "$rc" "$B/$w/.ci-out/src" "$wsha" "$B/$w/.ci-out/build-ran"
         else
-            check "build mode, upstream ahead: stops with 'merge and review them in main first'" \
+            check "build mode, upstream ahead ($w): stops with 'merge and review them in main first'" \
                 sh -c '[ "$1" != 0 ] && grep -q "^ERROR: upstream .* has new commits .*merge and review them in main first" "$2"' _ "$rc" "$B/$w.out"
-            check "build mode, upstream ahead: nothing merged, build user never started" \
+            check "build mode, upstream ahead ($w): nothing merged, build user never started" \
                 sh -c '[ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && [ ! -e "$3" ] && ! grep -q build-user "$4"' \
                 _ "$B/$w" "$wsha" "$B/$w/.ci-out/build-ran" "$B/argv.log"
         fi
@@ -492,28 +495,25 @@ else
     echo "SKIP release source check: no git"
 fi
 
-# load_conf (cut from module-ci.sh): build, prebuilt and release_files come from the conf only. bash
-# imports functions the caller exports, and an inherited prebuilt() would skip the upstream check.
+# load_conf (cut from module-ci.sh): build and release_files come from the conf only. bash imports
+# functions the caller exports, and an inherited build() would replace the conf's.
 LC="$SCRATCH/loadconf"; mkdir -p "$LC"
 { echo 'set -euo pipefail'; sed -n '/^load_conf() {/,/^}/p' "$ROOT/.forgejo/module-ci.sh"
   cat <<'EOF'
 REPOSITORY=owner/repo; load_conf "$1"
-for f in build prebuilt release_files; do declare -F "$f" >/dev/null && printf "%s " "$f"; done; echo
+for f in build release_files; do declare -F "$f" >/dev/null && printf "%s " "$f"; done; echo
 EOF
 } > "$LC/lc.sh"
 printf 'build() { :; }\n' > "$LC/conf-build"
-printf 'build() { :; }\nprebuilt() { :; }\n' > "$LC/conf-prebuilt"
 cat > "$LC/caller.sh" <<'EOF'
-build() { :; }; prebuilt() { :; }; release_files() { :; }
-export -f build prebuilt release_files
+build() { :; }; release_files() { :; }
+export -f build release_files
 exec bash "$1" "$2"
 EOF
 lc() { bash "$LC/caller.sh" "$LC/lc.sh" "$1" 2>&1; }
 check "load_conf: load_conf found in module-ci.sh" grep -q '^load_conf() {' "$LC/lc.sh"
 got="$(lc "$LC/conf-build")"
 check "load_conf: functions the caller exports are dropped, the conf's build() kept (got: $got)" [ "$got" = "build " ]
-got="$(lc "$LC/conf-prebuilt")"
-check "load_conf: the conf's own prebuilt() still counts (got: $got)" [ "$got" = "build prebuilt " ]
 
 # build step (module-ci.sh build): whatever the build user started is killed after the build,
 # failed or not. setpriv and chown are stubs: the stub records a kill and never runs it (here the
@@ -563,9 +563,9 @@ EOF
     # a build_rc the caller exports is not taken for the build's exit status
     build_step ok build_rc=1
 
-    # after the build, root reads .ci-out/upstream-desc and writes .ci-out/desc in a directory the build
-    # user owned until then: a link it leaves there (or .ci-out itself replaced by a link) must stop the
-    # step before root reads or writes through it. The sentinel stands for any file outside the tree.
+    # after the build, root writes .ci-out/desc in a directory the build user owned until then: a link
+    # it leaves there (or .ci-out itself replaced by a link) must stop the step before root writes
+    # through it. The sentinel stands for any file outside the tree.
     # out_guard <name> <build() body after the zip> <expected error | ok>
     out_guard() {
         _b="$BW/guard-$1"; _s="$BW/sentinel-$1"; mkdir -p "$_b/.forgejo"
@@ -578,8 +578,8 @@ EOF
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         _d="$_b/.ci-out/desc"
         if [ "$3" = ok ]; then
-            check "module-ci.sh build step, $1: exit 0, desc is the note's first line" \
-                sh -c '[ "$1" = 0 ] && [ "$(cat "$2")" = "note one" ]' _ "$_rc" "$_d"
+            check "module-ci.sh build step, $1: exit 0, desc written (empty: no upstream)" \
+                sh -c '[ "$1" = 0 ] && [ -f "$2" ] && [ ! -L "$2" ] && [ "$(cat "$2")" = "" ]' _ "$_rc" "$_d"
         else
             check "module-ci.sh build step, $1: stops with '$3', outside file untouched and not copied" \
                 sh -c '[ "$1" != 0 ] && grep -q "^ERROR: .*$2" "$3" && [ "$(cat "$4")" = "line from outside the tree" ] &&
@@ -588,14 +588,12 @@ EOF
         fi
         [ "$_rc" = 0 ] || [ "$3" != ok ] || sed 's/^/out.log: /' "$_b/out.log"
     }
-    out_guard note-file 'printf "note one\nnote two\n" > "$OUT/upstream-desc"' ok
+    out_guard plain ':' ok
     out_guard out-symlink 'mkdir -p "$OUT.elsewhere" && cp "$OUT/module.zip" "$OUT.elsewhere/" && rm -rf "$OUT" && ln -s "$OUT.elsewhere" "$OUT"' 'is not a directory'
     out_guard zip-symlink 'rm "$OUT/module.zip" && ln -s "$S" "$OUT/module.zip"' 'module.zip is not a regular file'
     out_guard desc-symlink 'ln -s "$S" "$OUT/desc"' 'desc is not a regular file'
-    out_guard note-symlink 'ln -s "$S" "$OUT/upstream-desc"' 'upstream-desc is not a regular file'
     # a hard link is a regular file too: the second name of the outside file must stop the step as well
     out_guard desc-hardlink 'ln "$S" "$OUT/desc"' 'desc is not a regular file'
-    out_guard note-hardlink 'ln "$S" "$OUT/upstream-desc"' 'upstream-desc is not a regular file'
     out_guard zip-hardlink 'rm "$OUT/module.zip" && ln "$S" "$OUT/module.zip"' 'module.zip is not a regular file'
 fi
 
@@ -787,7 +785,7 @@ if command -v python3 >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1; then
     {   echo 'set -euo pipefail'
         sed -n '/^log() {/p; /^die() {/p; /^prop_get() {/p; /^sha() {/p' "$ROOT/.forgejo/module-ci.sh"
         echo 'SERVER_URL=https://forge.example.invalid REPOSITORY=owner/HMA-OSS SRC_SHA=0123456789abcdef0123456789abcdef01234567'
-        echo 'ZIP_PREFIX=HMA-OSS-ZYGISK UPDATE_JSON_PATH=.forgejo/update.json CHANGELOG_PATH="" CHANGELOG_FROM_GIT="" RUN_NUMBER=9'
+        echo 'ZIP_PREFIX=HMA-OSS-ZYGISK UPDATE_JSON_PATH=.forgejo/update.json CHANGELOG_FROM_GIT="" RUN_NUMBER=9'
         echo 'VERSION_CODE_OFFSET="${T_OFFSET:-0}" VERSION_CODE_FLOOR="${T_FLOOR:-0}"'
         sed -n '/^unzip -p "\$REL\/module.zip" module.prop > "\$REL\/built.prop"/,/^log "zip \$ZIP_NAME sha256/p' "$ROOT/.forgejo/module-ci.sh"
         echo 'printf "%s\n" "$VERSION" "$VC" "$TAG" "$ZIP_NAME" "$ZIP_URL" > "$REL/vars"'
@@ -878,7 +876,7 @@ fi
 if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     FP="$SCRATCH/feedpush"; mkdir -p "$FP"
     {   echo 'set -euo pipefail'
-        sed -n '/^log() {/p; /^die() {/p; /^sedq() {/p' "$ROOT/.forgejo/module-ci.sh"
+        sed -n '/^log() {/p; /^die() {/p' "$ROOT/.forgejo/module-ci.sh"
         echo 'sleep() { :; }'
         echo 'git_auth() {'
         echo '    if [ "$1" = push ]; then'
@@ -899,9 +897,9 @@ if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
         echo '    fi'
         echo '    git "$@"'
         echo '}'
-        echo 'UPDATE_JSON_PATH=.forgejo/update.json VERSION=main-1111111-ci9 VC=7 TAG=vmain-1111111-ci9 SYNC_ROOT_PROP=""'
+        echo 'UPDATE_JSON_PATH=.forgejo/update.json VERSION=main-1111111-ci9 VC=7 TAG=vmain-1111111-ci9'
         echo 'ZIP=/dev/null ZIP_URL=https://forge.example.invalid/z.zip CHANGELOG_URL=https://forge.example.invalid/c.md UPDATE_URL=https://forge.example.invalid/u.json'
-        sed -n '/^# update.json (and the fork-owned module.prop) in main/,/^got=""$/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
+        sed -n '/^# update.json in main/,/^got=""$/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
     } > "$FP/feed.sh"
     # fp <foreign commits> [lost | foreign]: fresh forge (bare main with an old update.json), the release's clone and
     # another clone that lands the foreign commits; with lost the first push lands but answers as failed (foreign:

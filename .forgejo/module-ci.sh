@@ -20,21 +20,20 @@
 #   VERSION_CODE_FLOOR              lowest versionCode allowed to release
 #   VERSION_CODE_OFFSET             added to the built versionCode (default 0)
 #   UPDATE_JSON_PATH                update.json path in main (default .forgejo/update.json)
-#   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
-#   CHANGELOG_PATH                  changelog file in the tree ("" = none)
 #   CHANGELOG_FROM_GIT              1 = the changelog lists the first-parent commit subjects of main since
 #                                   the previous release tag (without the update.json commits; commits
 #                                   that change only .forgejo/ except translators.json, */src/test/, *.md
 #                                   or .github/ are counted in one line; a merge lists the commits it
 #                                   brings in under its line, at most 30): release asset changelog.md,
-#                                   update.json changelog, end of the release body (wins over CHANGELOG_PATH)
+#                                   update.json changelog, end of the release body
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
-#   prebuilt()                      instead of upstream check + build: puts an upstream release zip at
-#                                   "$OUT/module.zip" and a one-line source note in "$OUT/upstream-desc"
 #   release_files()                 optional, release step: writes extra fork-only files for the
 #                                   update.json commit (in-app update feeds) and lists them in
 #                                   RELEASE_FILES; sees VERSION VC TAG ZIP_NAME ZIP_URL ZIP_SHA ZIP_SIZE
 #                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL CHANGES_HEAD CHANGES
+# Removed, no longer read: SYNC_ROOT_PROP (module.prop in main synced to the release), CHANGELOG_PATH
+# (changelog file in the tree; CHANGELOG_FROM_GIT replaces it) and prebuilt() (an upstream release zip
+# instead of the upstream check and build()). A conf that still sets them gets build() and the upstream check.
 set -euo pipefail
 # git has no timeout of its own: a fetch/clone/push whose server stops sending fails after
 # 60 s below 1 KiB/s instead of holding the runner until the job timeout (values set by the
@@ -64,23 +63,22 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 # under pipefail on a key with many lines: status 141, no error line)
 prop_get() { sed -n "s/^$1=//p" "$2" | sed -n 1p | tr -d '\r'; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
-sedq() { printf '%s' "$1" | sed 's/[\\|&]/\\&/g'; }  # text for the replacement of a s|...|...| command
 jget() { python3 -I -c 'import json,sys;d=json.load(sys.stdin)
 for k in sys.argv[1].split("."): d=d[int(k)] if k.isdigit() else d[k]
 print(d)' "$1"; }
 pack_paths() { (cd "$WORK" && zip -qr9 -X "$OUT/module.zip" "$@" -x '*/.gitkeep'); }
 load_conf() {
     UPSTREAM_URL="" UPSTREAM_BRANCH="" ZIP_PREFIX="${REPOSITORY#*/}" VERSION_CODE_FLOOR=0 VERSION_CODE_OFFSET=0
-    UPDATE_JSON_PATH=".forgejo/update.json" SYNC_ROOT_PROP="" CHANGELOG_PATH="" CHANGELOG_FROM_GIT=""
+    UPDATE_JSON_PATH=".forgejo/update.json" CHANGELOG_FROM_GIT=""
     # the hooks come from the conf only, never from functions the caller exported
-    unset -f build prebuilt release_files
+    unset -f build release_files
     . "$1"
 }
 
 if [ "$MODE" = build-user ]; then
     # unprivileged part of the build step
     cd "$WORK"; load_conf .forgejo/module-ci.conf
-    if declare -F prebuilt >/dev/null; then prebuilt; else build; fi
+    build
     exit 0
 fi
 
@@ -93,7 +91,7 @@ if [ "$MODE" = build ]; then
     printf '.ci-out/\n.ci-home/\n' >> .git/info/exclude
     SRC_SHA="$BASE_SHA" UP_SHA="" DESC=""
     # unreviewed upstream code never reaches a release: no merge here, the build stops instead
-    if ! declare -F prebuilt >/dev/null && [ -n "$UPSTREAM_URL" ]; then
+    if [ -n "$UPSTREAM_URL" ]; then
         log "checking $UPSTREAM_URL $UPSTREAM_BRANCH"
         git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
         UP_SHA="$(git rev-parse FETCH_HEAD)"
@@ -134,16 +132,15 @@ if [ "$MODE" = build ]; then
     setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true
     [ "$build_rc" = 0 ] || die "build failed"
     # OUT belonged to the build user until the kill above: a link left in it (symbolic, or a hard
-    # link: a second name of a file elsewhere) would turn the read and the write below into root's
-    # read or write of any file. Only a real directory and, for each name, nothing or a regular
+    # link: a second name of a file elsewhere) would turn the write below into root's write of any
+    # file. Only a real directory and, for each name, nothing or a regular
     # file with a single link are used.
     [ -d "$OUT" ] && [ ! -L "$OUT" ] || die "$OUT is not a directory"
-    for f in module.zip upstream-desc desc; do
+    for f in module.zip desc; do
         [ ! -L "$OUT/$f" ] && { [ ! -e "$OUT/$f" ] || { [ -f "$OUT/$f" ] && [ "$(stat -c %h -- "$OUT/$f")" = 1 ]; }; } \
             || die "$OUT/$f is not a regular file with a single link"
     done
     [ -f "$OUT/module.zip" ] || die "build left no $OUT/module.zip"
-    [ -f "$OUT/upstream-desc" ] && DESC="$(head -n1 "$OUT/upstream-desc")"
     printf '%s\n' "$DESC" > "$OUT/desc"
     log "build done"
     exit 0
@@ -212,9 +209,6 @@ ZIP_NAME="$ZIP_PREFIX-$TAG.zip"
 UPDATE_URL="$SERVER_URL/$REPOSITORY/raw/branch/main/$UPDATE_JSON_PATH"
 ZIP_URL="$SERVER_URL/$REPOSITORY/releases/download/$TAG/$ZIP_NAME"
 CHANGELOG_URL=""
-if [ -n "$CHANGELOG_PATH" ] && git cat-file -e "$SRC_SHA:$CHANGELOG_PATH" 2>/dev/null; then
-    CHANGELOG_URL="$SERVER_URL/$REPOSITORY/raw/commit/$SRC_SHA/$CHANGELOG_PATH"
-fi
 # changes since the previous release of this pipeline (its tags end in -ci<run number>; upstream's tags do
 # not): never empty, an empty changelog makes root managers refuse the update. A commit that changes only
 # paths that never reach the zip or the APK (CI, tests, docs) is counted in one line instead of listed.
@@ -371,7 +365,7 @@ if [ -n "$CHANGELOG_FROM_GIT" ]; then
     cmp -s "$REL/changelog.md" "$REL/anon-changelog.md" || die "anonymous download of $CHANGELOG_URL differs"
 fi
 log "published $TAG"
-# update.json (and the fork-owned module.prop) in main, written on the main just fetched. A commit that
+# update.json in main, written on the main just fetched. A commit that
 # lands on main between that fetch and the push gets the push rejected: fetch, write and commit again on
 # the new tip, a bounded number of times, so a published release does not leave the feed on the old version
 feed_commit() {
@@ -388,10 +382,6 @@ PY
         RELEASE_FILES="" ZIP_SIZE="$(stat -c %s "$ZIP")"
         release_files
         for f in $RELEASE_FILES; do git add -- "$f"; done
-    fi
-    if [ -n "$SYNC_ROOT_PROP" ]; then
-        sed -i -E "s|^version=.*|version=$(sedq "$VERSION")|; s|^versionCode=.*|versionCode=$VC|; s|^updateJson=.*|updateJson=$(sedq "$UPDATE_URL")|" "$SYNC_ROOT_PROP"
-        git add -- "$SYNC_ROOT_PROP"
     fi
     # nothing staged: main already holds this feed (a push the forge applied while its reply was lost)
     FEED_NEW=0
