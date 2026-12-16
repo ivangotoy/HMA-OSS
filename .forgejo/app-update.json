@@ -1,6 +1,6 @@
 {
-  "tag_name": "main-796dd03e",
-  "name": "HMA-OSS main-796dd03e-ci38",
-  "body": "Changes since vmain-d6b4c37d-ci25:\n- Merge upstream future f153f1c8 (7 commits) into main (c6229911)\n  - Try to patch more AccessibilityHook detections + -3 check for subTypeHook (f153f1c8)\n  - Try to patch the subtype list detection (80c2bc27)\n  - Add removeClient hook for Android 12+ (e0d61677)\n  - Simplify handleSettings in ImmHook (ce77c615)\n  - Connect SELECTED_INPUT_METHOD_SUBTYPE to hook (01ad1dfb)\n  - Try to avoid NPE-based checks in acccessibility (e6059a3c)\n  - Try to avoid fake user id based checks (31202f37)\n- 11 commits to CI, tests or docs not listed\n\nBuilt by module-release #38 from 796dd03e7476 (frknkrc44/HMA-OSS@future f153f1c83c75).\nversionCode 7304998\nsha256 5404d921d43d62eb144bae46a0b4de9b5aaa6d436e40a460d01002fa430e3ef4  HMA-OSS-ZYGISK-vmain-796dd03e-ci38.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json",
-  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/tag/vmain-796dd03e-ci38"
+  "tag_name": "main-60a5ba2a",
+  "name": "HMA-OSS main-60a5ba2a-ci43",
+  "body": "Changes since vmain-796dd03e-ci38:\n- AccessibilityHook: drop a spoofed client's binder when its app dies (2716ab6c)\n- ImmHook: take the caller's user for the subtype calls that carry no user id (5f87e9c8)\n- 4 commits to CI, tests or docs not listed\n\nBuilt by module-release #43 from 60a5ba2ab8de (frknkrc44/HMA-OSS@future f153f1c83c75).\nversionCode 7305005\nsha256 294459e651422be2926ced00baf020f1ee127acec22595a085a4f745a6aae6bb  HMA-OSS-ZYGISK-vmain-60a5ba2a-ci43.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json",
+  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/tag/vmain-60a5ba2a-ci43"
 }
