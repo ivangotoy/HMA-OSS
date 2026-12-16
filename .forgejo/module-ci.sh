@@ -94,7 +94,8 @@ if [ "$MODE" = build ]; then
     # unreviewed upstream code never reaches a release: no merge here, the build stops instead
     if [ -n "$UPSTREAM_URL" ]; then
         log "checking $UPSTREAM_URL $UPSTREAM_BRANCH"
-        git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
+        # the branch by its full name: git takes a tag of the same name first for a short one
+        git fetch -q "$UPSTREAM_URL" "refs/heads/$UPSTREAM_BRANCH"
         UP_SHA="$(git rev-parse FETCH_HEAD)"
         UP_NAME="${UPSTREAM_URL#https://github.com/}"; UP_NAME="${UP_NAME%.git}"
         git merge-base --is-ancestor "$UP_SHA" HEAD \

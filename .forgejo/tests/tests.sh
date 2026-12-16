@@ -362,8 +362,9 @@ EOF
     gu() { git -C "$U" -c user.name=u -c user.email=u@example.invalid "$@"; }
     git init -q "$U" && gu symbolic-ref HEAD refs/heads/future && echo up1 > "$U/up.txt" && gu add -A && gu commit -qm up1
     up1="$(gu rev-parse HEAD)"
-    # up-prebuilt: a conf that still defines the removed prebuilt() hook gets the upstream check too
-    for w in up-merged up-ahead up-prebuilt; do
+    # up-prebuilt: a conf that still defines the removed prebuilt() hook gets the upstream check too;
+    # up-tag: upstream also has a tag named like the branch, on the merged commit (the branch is checked)
+    for w in up-merged up-ahead up-prebuilt up-tag; do
         mkdir -p "$B/$w/.forgejo"
         cp "$ROOT/.forgejo/module-ci.sh" "$B/$w/.forgejo/module-ci.sh"
         { printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=future\n' "$U"
@@ -374,8 +375,9 @@ EOF
             git -C "$B/$w" add -A && git -C "$B/$w" -c user.name=t -c user.email=t@example.invalid commit -qm fork
     done
     echo up2 > "$U/up.txt"; gu commit -qam up2; up2="$(gu rev-parse HEAD)"
-    for w in up-merged up-ahead up-prebuilt; do
+    for w in up-merged up-ahead up-prebuilt up-tag; do
         if [ "$w" = up-merged ]; then gu update-ref refs/heads/future "$up1"; else gu update-ref refs/heads/future "$up2"; fi
+        [ "$w" != up-tag ] || gu tag future "$up1"
         wsha="$(git -C "$B/$w" rev-parse HEAD)"
         : > "$B/argv.log"
         (cd "$B" && /usr/bin/env -i PATH="$B/shim:/usr/local/bin:/usr/bin:/bin" JAVA_HOME_21=/made-up/jdk21 \
