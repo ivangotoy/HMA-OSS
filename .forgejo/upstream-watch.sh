@@ -2,7 +2,7 @@
 # Upstream watch (.forgejo/workflows/upstream-watch.yml, weekly): while the upstream branch that
 # module-ci.conf names has commits main does not contain, keep one open issue that lists them;
 # once main contains them, close that issue. The issue also says what the merge needs: a trial merge
-# (clean or the conflicted files), Gradle build or version files upstream changed, whether upstream
+# (clean or the conflicted files), Gradle build, version or submodule files upstream changed, whether upstream
 # still has the two lines module-ci.conf build() rewrites, and whether upstream's translators.json
 # release asset differs from .forgejo/translators.json. Upstream comes in only through a reviewed
 # merge in main, and module-release.yml stops before it builds while main lacks upstream commits.
@@ -89,15 +89,16 @@ merge_check() {
     fi
 }
 # dependency and build files upstream changed since the merge base: gradle/verification-metadata.xml
-# must be regenerated in the merge when a dependency is added or bumped
+# must be regenerated in the merge when a dependency is added or bumped. The submodules under external/
+# count: settings.gradle.kts takes a version catalog from external/AndroidVMTools
 deps_check() {
     local files
     files="$(git diff --name-only HEAD...FETCH_HEAD 2>/dev/null)" || { echo "- Dependencies: check failed."; return; }
-    files="$({ grep -E '(^|/)[^/]*\.gradle\.kts$|^gradle/libs\.versions\.toml$|^gradle/wrapper/' <<< "$files" || :; } | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')"
+    files="$({ grep -E '(^|/)[^/]*\.gradle\.kts$|^gradle/libs\.versions\.toml$|^gradle/wrapper/|^external/|^\.gitmodules$' <<< "$files" || :; } | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')"
     if [ -n "$files" ]; then
         echo "- Dependencies: upstream changes $files: regenerate gradle/verification-metadata.xml in the merge if a dependency changed."
     else
-        echo "- Dependencies: no Gradle build or version file changed."
+        echo "- Dependencies: no Gradle build, version or submodule file changed."
     fi
 }
 # the two upstream lines module-ci.conf build() rewrites in the release workspace (it stops without

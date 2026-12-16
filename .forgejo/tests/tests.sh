@@ -1137,7 +1137,14 @@ EOF
         # reads it (sourced)
         git clone -q "$UW/main" "$UW/main3" &&
         printf '%s\n' 'UPSTREAM_URL="https://github.com/example/up.git"  # the upstream' "UPSTREAM_BRANCH='future' # its branch" \
-            > "$UW/main3/.forgejo/module-ci.conf" && uc main3 commit -qam 'Quoted conf'
+            > "$UW/main3/.forgejo/module-ci.conf" && uc main3 commit -qam 'Quoted conf' &&
+        # an upstream branch that only moves the external/AndroidVMTools submodule (a version catalog the
+        # build reads), watched from a fourth clone of main
+        uc upwork checkout -q -b sub future~2 &&
+        uc upwork update-index --add --cacheinfo "160000,$(uc upwork rev-parse HEAD),external/AndroidVMTools" &&
+        uc upwork commit -qm 'Upstream submodule bump' && uc upwork push -q origin sub &&
+        git clone -q "$UW/main" "$UW/main4" && sed -i 's/^UPSTREAM_BRANCH=.*/UPSTREAM_BRANCH=sub/' "$UW/main4/.forgejo/module-ci.conf" &&
+        uc main4 commit -qam 'Watch sub'
     ) > "$UW/setup.log" 2>&1 || sed 's/^/upstreamwatch setup: /' "$UW/setup.log"
     printf '[url "%s"]\n\tinsteadOf = https://github.com/example/up.git\n' "$UW/up.git" > "$UW/gitconfig"
     MARK_BODY='<!-- upstream-watch -->\nold list'
@@ -1165,7 +1172,7 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
               and \": 2 commits that main\" in b and \"\n- Upstream \\\"two\\\" (\" in b and \"\n- Upstream one (\" in b))" "$2/post.json"' \
         _ "$rc" "$UW/stub"
     check "upstream watch, clean merge: the body says merges cleanly, no Gradle file, both build() lines kept, translators asset equal" sh -c '
-        b="$(cat "$1")"; for l in "- Merge: merges cleanly." "- Dependencies: no Gradle build or version file changed." \
+        b="$(cat "$1")"; for l in "- Merge: merges cleanly." "- Dependencies: no Gradle build, version or submodule file changed." \
             "- Release build: upstream keeps both lines build() rewrites." \
             "- Translators: upstream'"'"'s translators.json asset equals .forgejo/translators.json."; do
             printf "%s\n" "$b" | grep -qxF -- "$l" || exit 1; done' _ <(uw_body "$UW/stub/post.json")
@@ -1190,6 +1197,10 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
         [ "$1" = 0 ] && grep -q "^POST owner/HMA-OSS/issues$" "$2/log" &&
         printf "%s\n" "$(cat "$3")" | grep -qxF -- "- Translators: check failed (download of upstream'"'"'s translators.json asset)."' \
         _ "$rc" "$UW/stub" <(uw_body "$UW/stub/post.json")
+    uw '[]' main4; rc=$?
+    check "upstream watch, upstream moves a submodule only: the body names it under Dependencies" sh -c '
+        [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qF -- "- Dependencies: upstream changes \`external/AndroidVMTools\`: regenerate gradle/verification-metadata.xml"' \
+        _ "$rc" <(uw_body "$UW/stub/post.json")
     uw '[]' main3; rc=$?
     check "upstream watch, conf values quoted and followed by comments: read as sourced, the issue names that upstream and branch" sh -c '
         [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qF -- "Upstream \`https://github.com/example/up.git\` branch \`future\` is at \`$3\`: 2 commits"' \
