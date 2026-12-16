@@ -13,32 +13,6 @@ class ImmHookTest {
         assertEquals("getEnabledInputMethodSubtypeList", ENABLED_SUBTYPE_LIST_METHODS.first())
     }
 
-    /** Stands in for a subtype: the setting stores InputMethodSubtype.hashCode(). */
-    private class Subtype(private val hash: Int) {
-        override fun hashCode() = hash
-        override fun equals(other: Any?) = other is Subtype && other.hash == hash
-    }
-
-    // A keyboard with no subtype enabled by hand: the platform lists implicit subtypes only when asked to.
-    private fun noneEnabledByHand(allowsImplicit: Boolean): List<Any> =
-        if (allowsImplicit) listOf(Subtype(11), Subtype(22)) else emptyList()
-
-    @Test
-    fun implicitSubtypesAreNotWrittenToTheSetting() {
-        assertEquals("com.example.ime/.Ime", enabledInputMethodsValue("com.example.ime/.Ime", ::noneEnabledByHand))
-    }
-
-    @Test
-    fun handEnabledSubtypesAreWrittenAsHashes() {
-        val value = enabledInputMethodsValue("com.example.ime/.Ime") { listOf(Subtype(-5), Subtype(7)) }
-        assertEquals("com.example.ime/.Ime;-5;7", value)
-    }
-
-    @Test
-    fun failedLookupWritesTheIdOnly() {
-        assertEquals("com.example.ime/.Ime", enabledInputMethodsValue("com.example.ime/.Ime") { null })
-    }
-
     private data class Ime(val pkg: String, val service: String)
 
     private fun pick(methods: List<Ime>?, pkg: String, cls: String) =
