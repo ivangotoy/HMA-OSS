@@ -86,7 +86,7 @@ Module (hooks in system_server):
 - Installer: the Play Store itself never gets the faked installer answer, which would give it an installer's rights over every user app; the answers for system apps stay faked.
 - Package manager: `getPackageSetting` is not hooked, so a hidden package always passes through the visibility filter.
 - Sync adapters: the sync adapter types are filtered at the binder methods, where the caller can still be told apart.
-- Input method: the spoofed keyboard is resolved by its service, not only by its package (a package can declare several), and the public enabled-subtype-list method is hooked first (from Android 16 the internal one no longer sees the caller).
+- Input method: the spoofed keyboard is resolved by its service, not only by its package (a package can declare several), and the public enabled-subtype-list method is hooked first (from Android 16 the internal one no longer sees the caller); on Android 10-13, whose current and last subtype methods take no user id, the subtype is spoofed for callers in every user, not only in user 0.
 - Accessibility: system_server's own accessibility client is never answered as a spoofed caller.
 - Usage stats: the filtered events are returned as a new event list whose string pool is built from the kept events.
 - App zygote services: the app zygote flag is set on a copy of the service info, not on the package's own.

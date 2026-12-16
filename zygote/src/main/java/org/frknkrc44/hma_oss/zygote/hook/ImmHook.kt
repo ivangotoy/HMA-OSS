@@ -299,7 +299,9 @@ class ImmHook : IFrameworkHook {
         frame: EmulatedStackFrame,
         hookData: HookData,
     ) {
-        val userId = frame.getArgument(1) as? Int ?: 0
+        // Android 10-13 declare these methods without the user id parameter: there argument 1 is the
+        // frame's return slot, not a user id
+        val userId = subtypeCallUserId(frame.type().parameterCount(), getCallingUser()) { frame.getArgument(1) }
         if (userId !in arrayOf(getCallingUser(), -3)) return
 
         val callingApps = getPackagesForUidLocal()
@@ -412,3 +414,11 @@ internal fun <T> pickInputMethod(
     return methods.firstOrNull { packageOf(it) == packageName && serviceOf(it) == className }
         ?: methods.firstOrNull { packageOf(it) == packageName }
 }
+
+/**
+ * The user the current or last subtype is asked for: the user id argument where the method has one
+ * (Android 14 and later: `this` and the user id), else the caller's own user (Android 10-13 declare the
+ * methods without it, and argument 1 of their frame is the return slot).
+ */
+internal inline fun subtypeCallUserId(parameterCount: Int, callingUser: Int, userIdArgument: () -> Any?): Int =
+    if (parameterCount < 2) callingUser else userIdArgument() as? Int ?: 0

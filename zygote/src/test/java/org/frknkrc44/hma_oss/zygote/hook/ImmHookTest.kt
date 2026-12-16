@@ -35,4 +35,22 @@ class ImmHookTest {
         assertEquals(null, pick(listOf(Ime("com.other", "com.other.Ime")), "com.example.ime", "com.example.ime.Keys"))
         assertEquals(null, pick(null, "com.example.ime", "com.example.ime.Keys"))
     }
+
+    /** Android 10-13: only `this` in the frame; argument 1 would be the return slot, never read. */
+    @Test
+    fun subtypeCallWithoutUserIdParameterIsForTheCallersUser() {
+        assertEquals(10, subtypeCallUserId(1, 10) { throw AssertionError("return slot read as a user id") })
+    }
+
+    /** Android 14 and later: `this` and the user id. */
+    @Test
+    fun subtypeCallWithUserIdParameterUsesIt() {
+        assertEquals(-3, subtypeCallUserId(2, 10) { -3 })
+        assertEquals(0, subtypeCallUserId(2, 10) { 0 })
+    }
+
+    @Test
+    fun subtypeCallWithANonIntUserIdIsUserZero() {
+        assertEquals(0, subtypeCallUserId(2, 10) { null })
+    }
 }
