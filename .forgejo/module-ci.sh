@@ -25,7 +25,8 @@
 #   CHANGELOG_FROM_GIT              1 = the changelog lists the first-parent commit subjects of main since
 #                                   the previous release tag (without the update.json commits; commits
 #                                   that change only .forgejo/ except translators.json, */src/test/, *.md
-#                                   or .github/ are counted in one line): release asset changelog.md,
+#                                   or .github/ are counted in one line; a merge lists the commits it
+#                                   brings in under its line, at most 30): release asset changelog.md,
 #                                   update.json changelog, end of the release body (wins over CHANGELOG_PATH)
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
 #   prebuilt()                      instead of upstream check + build: puts an upstream release zip at
@@ -239,6 +240,12 @@ if [ -n "$CHANGELOG_FROM_GIT" ]; then
             case "$s" in "- update.json: "*) continue ;; esac
             if unshipped_only "$c"; then HIDDEN=$((HIDDEN + 1)); continue; fi
             CHANGES="${CHANGES:+$CHANGES$'\n'}$s"
+            # a merge (an upstream sync) lists the commits it brings in under its line, at most 30
+            if git rev-parse -q --verify "$c^2" >/dev/null; then
+                N="$(git rev-list --count "$c^1..$c^2")"
+                [ "$N" = 0 ] || CHANGES="$CHANGES"$'\n'"$(git log -n 30 --format='  - %s (%h)' "$c^1..$c^2")"
+                [ "$N" -le 30 ] || CHANGES="$CHANGES"$'\n'"  - ... and $((N - 30)) more"
+            fi
         done
         CHANGES_HEAD="Changes since $PREV_TAG:"
         CHANGES="${CHANGES:-- no source changes (rebuild)}"

@@ -683,8 +683,8 @@ if command -v git >/dev/null 2>&1; then
         echo 'VERSION=main-1111111-ci9 TAG=vmain-1111111-ci9 VC=7 RUN_NUMBER=9 DESC="" ZIP_NAME=m.zip UPDATE_URL=https://forge.example.invalid/u.json'
         echo 'ZIP_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
         sed -n '/^CHANGELOG_URL=""$/,/^log "version /p' "$ROOT/.forgejo/module-ci.sh"
-        sed -n '/^BODY=/,/^REQ=/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
-        echo 'printf "%s\n" "$CHANGELOG_URL" > "$REL/url"; printf "%s\n" "$BODY" > "$REL/body"'
+        sed -n '/^BODY=/,/^REQ=/p' "$ROOT/.forgejo/module-ci.sh"
+        echo 'printf "%s\n" "$CHANGELOG_URL" > "$REL/url"; printf "%s\n" "$BODY" > "$REL/body"; printf "%s\n" "$REQ" > "$REL/req"'
     } > "$CW/cl.sh"
     gc() { git -C "$CW/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
     (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
@@ -744,6 +744,35 @@ if command -v git >/dev/null 2>&1; then
         [ "$1" = 0 ] && [ "$(grep "^- " "$2")" = "$(printf "%s\n" "- no source changes (rebuild)" "- 4 commits to CI, tests or docs not listed")" ]' \
         _ "$rc" "$CW/rel/changelog.md"
     [ "$FAIL" = "$f0" ] || { sed 's/^/changelog filter err: /' "$CW/err"; sed 's/^/changelog filter got: /' "$CW/rel/changelog.md"; }
+    # a merge line (an upstream sync) is followed by the commits it brings in, indented, newest first, at
+    # most 30 and then a count of the rest; subjects with quotes and backslashes reach the release request
+    # as JSON strings unchanged
+    (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+        mc() { git -C "$CW/merges" -c user.name=t -c user.email=t@example.invalid "$@"; }
+        git init -q "$CW/merges" && mc symbolic-ref HEAD refs/heads/main &&
+        echo 1 > "$CW/merges/app.kt" && echo 0 > "$CW/merges/up.kt" && mc add -A && mc commit -qm base && mc tag vmain-0000000-ci1 &&
+        mc checkout -q -b up && for i in 1 2; do echo "$i" > "$CW/merges/up.kt" && mc commit -qam "Upstream $i" || exit 1; done &&
+        echo q > "$CW/merges/up.kt" && mc commit -qam 'Upstream "quoted" \back' &&
+        mc checkout -q main && echo 2 > "$CW/merges/app.kt" && mc commit -qam 'Fork fix' &&
+        mc merge -q --no-ff -m 'Merge upstream future (3 commits)' up && mc rev-parse HEAD > "$CW/merges-small" &&
+        mc checkout -q up && for i in $(seq 1 32); do echo "b$i" > "$CW/merges/up.kt" && mc commit -qam "Big $i" || exit 1; done &&
+        mc checkout -q main && mc merge -q --no-ff -m 'Merge upstream future (32 commits)' up && mc rev-parse HEAD > "$CW/merges-big"
+    ) > "$CW/merges.log" 2>&1 || sed 's/^/changelog merges setup: /' "$CW/merges.log"
+    f0=$FAIL
+    cl "$CW/merges" "$(cat "$CW/merges-small")"; rc=$?
+    check "release changelog merges: the merge line is followed by the commits it brings in, indented, newest first" sh -c '
+        [ "$1" = 0 ] && [ "$(grep -E "^(- |  - )" "$2" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" \
+            "- Merge upstream future (3 commits)" "  - Upstream \"quoted\" \\back" "  - Upstream 2" "  - Upstream 1" "- Fork fix")" ]' \
+        _ "$rc" "$CW/rel/changelog.md"
+    check "release changelog merges: the release request carries the subjects as JSON strings" python3 -I -c '
+import json, sys
+body = json.loads(open(sys.argv[1]).read())["body"]
+sys.exit(not any(l.startswith("  - Upstream \"quoted\" \\back (") for l in body.split("\n")))' "$CW/rel/req"
+    cl "$CW/merges" "$(cat "$CW/merges-big")"; rc=$?
+    check "release changelog merges: a merge bringing in 32 commits lists 30 and counts the rest" sh -c '
+        [ "$1" = 0 ] && [ "$(grep -c "^  - Big [0-9]* (" "$2")" = 30 ] && grep -q "^  - Big 32 (" "$2" && ! grep -q "^  - Big [12] (" "$2" &&
+        [ "$(grep -A1 "^  - Big 3 (" "$2" | sed -n 2p)" = "  - ... and 2 more" ]' _ "$rc" "$CW/rel/changelog.md"
+    [ "$FAIL" = "$f0" ] || { sed 's/^/changelog merges err: /' "$CW/err"; sed 's/^/changelog merges got: /' "$CW/rel/changelog.md"; }
 else
     echo "SKIP release changelog: no git"
 fi
