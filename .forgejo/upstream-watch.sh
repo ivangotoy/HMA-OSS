@@ -139,8 +139,9 @@ body = (f"{mark}\nUpstream `{url}` branch `{branch}` is at `{up}`: {n} commit{pl
 json.dump({"title": title, "body": body}, open(out, "w"))' \
     "$MARK" "$TITLE" "$UP_URL" "$UP_BRANCH" "$UP_SHA" "$MAIN_SHA" "$N" "$W/list" "$W/checks" "$W/req.json"
 if [ -n "$ISSUE" ]; then
-    api PATCH "/issues/$ISSUE" -H 'Content-Type: application/json' --data-binary "@$W/req.json" > /dev/null
-    log "updated issue #$ISSUE"
+    # the comment goes first: the body names the upstream commit the issue has announced, so a comment that
+    # fails leaves the old commit there and the next run comments again (a body update that fails after the
+    # comment can repeat the comment, never lose it)
     if [ "$SEEN" != "$UP_SHA" ]; then
         python3 -I -c '
 import json, sys
@@ -152,6 +153,8 @@ json.dump({"body": f"Upstream `{branch}` moved to `{up}`: {n} commit{plural} tha
         api POST "/issues/$ISSUE/comments" -H 'Content-Type: application/json' --data-binary "@$W/comment.json" > /dev/null
         log "commented on issue #$ISSUE: upstream moved to $UP_SHA"
     fi
+    api PATCH "/issues/$ISSUE" -H 'Content-Type: application/json' --data-binary "@$W/req.json" > /dev/null
+    log "updated issue #$ISSUE"
 else
     ISSUE="$(api POST /issues -H 'Content-Type: application/json' --data-binary "@$W/req.json" |
         python3 -I -c 'import json,sys; print(json.load(sys.stdin)["number"])')"

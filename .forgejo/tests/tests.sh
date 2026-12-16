@@ -1105,7 +1105,7 @@ case "$m $url" in
     "GET "*"/issues?"*"&page=1") cat "$UW_STUB/issues.json" ;;
     "GET "*"/issues?"*) echo '[]' ;;
     "POST "*"/issues") cp "$data" "$UW_STUB/post.json"; echo '{"number":9}' ;;
-    "POST "*"/issues/"*"/comments") cp "$data" "$UW_STUB/comment.json"; echo '{}' ;;
+    "POST "*"/issues/"*"/comments") [ -z "${UW_FAIL_COMMENT:-}" ] || exit 22; cp "$data" "$UW_STUB/comment.json"; echo '{}' ;;
     "PATCH "*"/issues/"*) cp "$data" "$UW_STUB/patch.json"; echo '{}' ;;
     *) echo "unexpected request $m $url" >&2; exit 22 ;;
 esac
@@ -1195,14 +1195,22 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
         [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qF -- "Upstream \`https://github.com/example/up.git\` branch \`future\` is at \`$3\`: 2 commits"' \
         _ "$rc" <(uw_body "$UW/stub/post.json") "$(git -C "$UW/up.git" rev-parse future)"
     uw '[{"number":4,"title":"Upstream future has commits main does not contain","body":"opened by a person"},{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
-    check "upstream watch, its issue open on an older upstream: that issue updated and one comment names the new tip, none opened, a person's issue of that title untouched" sh -c '
-        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "$(printf "PATCH owner/HMA-OSS/issues/5\nPOST owner/HMA-OSS/issues/5/comments")" ] &&
+    check "upstream watch, its issue open on an older upstream: one comment names the new tip, then that issue is updated, none opened, a person's issue of that title untouched" sh -c '
+        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "$(printf "POST owner/HMA-OSS/issues/5/comments\nPATCH owner/HMA-OSS/issues/5")" ] &&
         grep -q "Upstream one" "$2/patch.json" &&
         python3 -I -c "import json,sys; b=json.load(open(sys.argv[1]))[\"body\"]; sys.exit(not (sys.argv[2] in b and \"2 commits\" in b))" "$2/comment.json" "$3"' \
         _ "$rc" "$UW/stub" "$(git -C "$UW/up.git" rev-parse future)"
     uw '[{"number":5,"title":"x","body":"<!-- upstream-watch -->\nUpstream `https://github.com/example/up.git` branch `future` is at `'"$(git -C "$UW/up.git" rev-parse future)"'`: 2 commits"}]'; rc=$?
     check "upstream watch, its issue open on the current upstream: that issue updated, no comment" sh -c '
         [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "PATCH owner/HMA-OSS/issues/5" ] && [ ! -e "$2/comment.json" ]' _ "$rc" "$UW/stub"
+    # a failed comment must not be lost: the next run reads the issue as the first run left it (its body
+    # PATCHed or not) and still comments on that upstream commit
+    UW_FAIL_COMMENT=1 uw '[{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc1=$?
+    if [ -f "$UW/stub/patch.json" ]; then body2="$(uw_body "$UW/stub/patch.json")"; else body2="$(printf '%b' "$MARK_BODY")"; fi
+    uw "$(python3 -I -c 'import json,sys; print(json.dumps([{"number":5,"title":"x","body":sys.argv[1]}]))' "$body2")"; rc=$?
+    check "upstream watch, the comment on a moved upstream fails: that run fails, the next run still comments on that upstream commit" sh -c '
+        [ "$1" != 0 ] && [ "$2" = 0 ] && python3 -I -c "import json,sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1]))[\"body\"])" "$3/comment.json" "$4"' \
+        _ "$rc1" "$rc" "$UW/stub" "$(git -C "$UW/up.git" rev-parse future)"
     git -C "$UW/main" -c user.name=t -c user.email=t@example.invalid pull -q --no-rebase --no-edit "$UW/up.git" future > /dev/null 2>&1
     git -C "$UW/main" rev-parse HEAD > "$UW/main-sha"
     uw '[{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
