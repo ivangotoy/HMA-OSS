@@ -22,8 +22,10 @@ SRC="${1:?usage: upstream-watch.sh <clone of main>}"
 # it from the header file below (GITHUB_TOKEN, the same token, loses its export too)
 for v in $(compgen -e); do case "$v" in *TOKEN*) export -n "$v" ;; esac; done
 cd "$SRC"
-UP_URL="$(sed -n 's/^UPSTREAM_URL=//p' .forgejo/module-ci.conf)"
-UP_BRANCH="$(sed -n 's/^UPSTREAM_BRANCH=//p' .forgejo/module-ci.conf)"
+# the values module-ci.sh uses: the conf sourced as it sources it (quotes and comments read as bash reads
+# them), in a child bash that sees no variable of this script
+conf="$(bash -c 'UPSTREAM_URL="" UPSTREAM_BRANCH=""; . ./.forgejo/module-ci.conf >&2; printf "%s\n%s\n" "$UPSTREAM_URL" "$UPSTREAM_BRANCH"')"
+UP_URL="$(sed -n 1p <<< "$conf")" UP_BRANCH="$(sed -n 2p <<< "$conf")"
 [ -n "$UP_URL" ] && [ -n "$UP_BRANCH" ] || { log "no upstream in module-ci.conf: nothing to watch"; exit 0; }
 git fetch -q "$UP_URL" "refs/heads/$UP_BRANCH"
 UP_SHA="$(git rev-parse FETCH_HEAD)" MAIN_SHA="$(git rev-parse HEAD)"

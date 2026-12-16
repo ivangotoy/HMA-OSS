@@ -1132,7 +1132,12 @@ EOF
         uc upwork add -A && uc upwork commit -qm 'Upstream conflicting' && uc upwork push -q origin other &&
         git clone -q "$UW/main" "$UW/main2" && echo fork > "$UW/main2/shared.txt" &&
         sed -i 's/^UPSTREAM_BRANCH=.*/UPSTREAM_BRANCH=other/' "$UW/main2/.forgejo/module-ci.conf" &&
-        uc main2 commit -qam 'Fork change'
+        uc main2 commit -qam 'Fork change' &&
+        # a clone of main whose conf quotes its values and ends its lines in comments, read as module-ci.sh
+        # reads it (sourced)
+        git clone -q "$UW/main" "$UW/main3" &&
+        printf '%s\n' 'UPSTREAM_URL="https://github.com/example/up.git"  # the upstream' "UPSTREAM_BRANCH='future' # its branch" \
+            > "$UW/main3/.forgejo/module-ci.conf" && uc main3 commit -qam 'Quoted conf'
     ) > "$UW/setup.log" 2>&1 || sed 's/^/upstreamwatch setup: /' "$UW/setup.log"
     printf '[url "%s"]\n\tinsteadOf = https://github.com/example/up.git\n' "$UW/up.git" > "$UW/gitconfig"
     MARK_BODY='<!-- upstream-watch -->\nold list'
@@ -1185,6 +1190,10 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
         [ "$1" = 0 ] && grep -q "^POST owner/HMA-OSS/issues$" "$2/log" &&
         printf "%s\n" "$(cat "$3")" | grep -qxF -- "- Translators: check failed (download of upstream'"'"'s translators.json asset)."' \
         _ "$rc" "$UW/stub" <(uw_body "$UW/stub/post.json")
+    uw '[]' main3; rc=$?
+    check "upstream watch, conf values quoted and followed by comments: read as sourced, the issue names that upstream and branch" sh -c '
+        [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qF -- "Upstream \`https://github.com/example/up.git\` branch \`future\` is at \`$3\`: 2 commits"' \
+        _ "$rc" <(uw_body "$UW/stub/post.json") "$(git -C "$UW/up.git" rev-parse future)"
     uw '[{"number":4,"title":"Upstream future has commits main does not contain","body":"opened by a person"},{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
     check "upstream watch, its issue open on an older upstream: that issue updated and one comment names the new tip, none opened, a person's issue of that title untouched" sh -c '
         [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "$(printf "PATCH owner/HMA-OSS/issues/5\nPOST owner/HMA-OSS/issues/5/comments")" ] &&
