@@ -736,13 +736,13 @@ if command -v python3 >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1; then
         sed -n '/^unzip -p "\$REL\/module.zip" module.prop > "\$REL\/built.prop"/,/^log "zip \$ZIP_NAME sha256/p' "$ROOT/.forgejo/module-ci.sh"
         echo 'printf "%s\n" "$VERSION" "$VC" "$TAG" "$ZIP_NAME" "$ZIP_URL" > "$REL/vars"'
         echo 'cd "$REL"; mkdir -p .forgejo; CHANGELOG_URL=https://forge.example.invalid/c.md'
-        sed -n '/^python3 -I - "\$UPDATE_JSON_PATH"/,/^PY$/p' "$ROOT/.forgejo/module-ci.sh"
+        sed -n '/^ *python3 -I - "\$UPDATE_JSON_PATH"/,/^PY$/p' "$ROOT/.forgejo/module-ci.sh"
         echo 'DESC="" CHANGES_HEAD="${T_CHANGES_HEAD:-}" CHANGES="${T_CHANGES:-}"; git() { :; }'
         sed -n '/^BODY=/,/^REQ=/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
         echo 'printf "%s" "$BODY" > "$REL/release-body"'
         sed -n '/^load_conf() {/,/^}/p' "$ROOT/.forgejo/module-ci.sh"
         echo 'load_conf "$CONF"'
-        sed -n '/^if declare -F release_files >\/dev\/null; then$/,/^fi$/p' "$ROOT/.forgejo/module-ci.sh"
+        sed -n '/^ *if declare -F release_files >\/dev\/null; then$/,/^ *fi$/p' "$ROOT/.forgejo/module-ci.sh"
     } > "$ZW/zr.sh"
     # mkzip <dir> <module.prop text> [stale]: a zip like the build's, with a verify script that pins
     # module.prop and an action.sh with a .sha256 sidecar (wrong with "stale")
@@ -810,6 +810,63 @@ sys.exit(not (body == lst + "\n\n" + top and top.startswith("Built by module-rel
     check "zip rewrite: a stale .sha256 sidecar stops the release" sh -c '[ "$1" != 0 ] && grep -q "sidecar action.sh.sha256 does not match" "$2"' _ "$rc" "$ZW/stale/err"
 else
     echo "SKIP zip rewrite: no python3 or unzip"
+fi
+
+# release feed push: the release fetches main, commits update.json on it and pushes. A commit landing on
+# main between that fetch and the push gets the push rejected; the release fetches, writes and commits
+# again on the new tip, at most 5 times, and then stops naming the bound. Real: the section from the
+# update.json comment to the feed poll, cut from module-ci.sh; a bare repository as the forge, git_auth
+# stubbed to land a foreign commit on it right before each of the first N pushes.
+if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    FP="$SCRATCH/feedpush"; mkdir -p "$FP"
+    {   echo 'set -euo pipefail'
+        sed -n '/^log() {/p; /^die() {/p; /^sedq() {/p' "$ROOT/.forgejo/module-ci.sh"
+        echo 'sleep() { :; }'
+        echo 'git_auth() {'
+        echo '    if [ "$1" = push ]; then'
+        echo '        echo push >> "$FP_LOG"'
+        echo '        if [ "$(wc -l < "$FP_LOG")" -le "$FP_FOREIGN" ]; then'
+        echo '            n=$(wc -l < "$FP_LOG"); git -C "$FP_OTHER" pull -q --ff-only origin main'
+        echo '            echo "$n" > "$FP_OTHER/foreign"; git -C "$FP_OTHER" add foreign'
+        echo '            git -C "$FP_OTHER" commit -qm "foreign $n"; git -C "$FP_OTHER" push -q origin HEAD:refs/heads/main'
+        echo '        fi'
+        echo '    fi'
+        echo '    git "$@"'
+        echo '}'
+        echo 'UPDATE_JSON_PATH=.forgejo/update.json VERSION=main-1111111-ci9 VC=7 TAG=vmain-1111111-ci9 SYNC_ROOT_PROP=""'
+        echo 'ZIP=/dev/null ZIP_URL=https://forge.example.invalid/z.zip CHANGELOG_URL=https://forge.example.invalid/c.md UPDATE_URL=https://forge.example.invalid/u.json'
+        sed -n '/^# update.json (and the fork-owned module.prop) in main/,/^got=""$/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
+    } > "$FP/feed.sh"
+    # fp <foreign commits>: fresh forge (bare main with an old update.json), the release's clone and
+    # another clone that lands the foreign commits; output in $FP/err, pushes in $FP/pushes
+    fp() {
+        rm -rf "$FP/forge.git" "$FP/rel" "$FP/other" "$FP/seed"; : > "$FP/pushes"
+        (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
+                GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+            git init -q --bare "$FP/forge.git" && git -C "$FP/forge.git" symbolic-ref HEAD refs/heads/main &&
+            git init -q "$FP/seed" && mkdir "$FP/seed/.forgejo" && echo '{"versionCode": 6}' > "$FP/seed/.forgejo/update.json" &&
+            git -C "$FP/seed" add -A && git -C "$FP/seed" commit -qm base && git -C "$FP/seed" push -q "$FP/forge.git" HEAD:refs/heads/main &&
+            git clone -q "$FP/forge.git" "$FP/rel" && git clone -q "$FP/forge.git" "$FP/other"
+        ) > "$FP/setup.log" 2>&1 || sed 's/^/feedpush setup: /' "$FP/setup.log"
+        (cd "$FP/rel" && env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
+            GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid FP_LOG="$FP/pushes" FP_FOREIGN="$1" FP_OTHER="$FP/other" \
+            bash "$FP/feed.sh") > "$FP/err" 2>&1
+    }
+    check "release feed push: section cut from module-ci.sh" grep -q 'git_auth push -q origin HEAD:refs/heads/main' "$FP/feed.sh"
+    f0=$FAIL; fp 1; rc=$?
+    check "release feed push, a foreign commit before the first push: exit 0, update.json committed on top of it" sh -c '
+        [ "$1" = 0 ] && [ "$(git -C "$2" log -1 --format=%s main)" = "update.json: main-1111111-ci9 (versionCode 7)" ] &&
+        [ "$(git -C "$2" log -1 --format=%s main^)" = "foreign 1" ] &&
+        [ "$(git -C "$2" show main:.forgejo/update.json | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"versionCode\"])")" = 7 ] &&
+        [ "$(wc -l < "$3")" = 2 ]' _ "$rc" "$FP/forge.git" "$FP/pushes"
+    [ "$FAIL" = "$f0" ] || sed "s/^/feedpush err: /" "$FP/err"
+    f0=$FAIL; fp 99; rc=$?
+    check "release feed push, a foreign commit before every push: stops after 5 tries and names the bound, main keeps the foreign commits" sh -c '
+        [ "$1" != 0 ] && grep -q "push of update.json failed 5 times" "$2" && [ "$(wc -l < "$3")" = 5 ] &&
+        [ "$(git -C "$4" log -1 --format=%s main)" = "foreign 5" ]' _ "$rc" "$FP/err" "$FP/pushes" "$FP/forge.git"
+    [ "$FAIL" = "$f0" ] || sed "s/^/feedpush err: /" "$FP/err"
+else
+    echo "SKIP release feed push: no git or python3"
 fi
 
 # translators list content: .forgejo/translators.json goes into the manager's assets and the About
