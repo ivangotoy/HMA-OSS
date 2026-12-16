@@ -74,6 +74,32 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 - Each release lists the commits since the previous release in its `changelog.md` asset; the root manager shows it as the update's changelog, and the release notes end with the same list. Commits that change only the CI scripts, tests or docs (`.forgejo/` except `translators.json`, `*/src/test/`, `*.md`, `.github/`) are not listed one by one: one line counts them. Under an upstream merge line come the upstream commits it brings in (at most 30).
 - The manager app checks [`.forgejo/app-update.json`](.forgejo/app-update.json) for a newer release; its update dialog shows the list of changes first, then the release's versionCode, sha256 and updateJson lines, and its button opens the release page with the module zip.
 
+### Where this fork behaves differently from upstream
+
+Besides the release pipeline under `.forgejo/`, the fork keeps changes in upstream's code that upstream does not have (`git diff upstream/future main` shows all of them). Report a problem with one of these here, everything else upstream.
+
+Module (hooks in system_server):
+
+- Activity starts: a start of a hidden activity is answered the way the system answers a start of an activity that does not exist.
+- Broadcasts: a receiver hidden from the sender is skipped through the system's broadcast skip policy on the per-process broadcast queues (the default from Android 14), as if a permission kept it out, instead of the broadcast being rewritten; on the legacy queues a broadcast that replaces a queued one is filtered too.
+- Device policy: device and profile owners and the supervision component are hidden in the replies of the device policy service's binder methods, not in its internal owner records, which the service also reads for its own checks.
+- Installer: the Play Store itself never gets the faked installer answer, which would give it an installer's rights over every user app; the answers for system apps stay faked.
+- Package manager: `getPackageSetting` is not hooked, so a hidden package always passes through the visibility filter.
+- Sync adapters: the sync adapter types are filtered at the binder methods, where the caller can still be told apart.
+- Input method: the spoofed keyboard is resolved by its service, not only by its package (a package can declare several), and the public enabled-subtype-list method is hooked first (from Android 16 the internal one no longer sees the caller).
+- Accessibility: system_server's own accessibility client is never answered as a spoofed caller.
+- Usage stats: the filtered events are returned as a new event list whose string pool is built from the kept events.
+- App zygote services: the app zygote flag is set on a copy of the service info, not on the package's own.
+- Storage isolation: with the alternative data isolation and system apps skipped, every system app stays out of the storage remount, not only the first one found.
+- Service: the config, status and filter statistics files are replaced through a temporary file and a rename, the new config is watched after each save, the hide cache is cleared when a reload changes the config, and a newly added package is sorted into the presets in every user (system apps never into the accessibility preset; removed apps are forgotten at boot).
+
+Manager app:
+
+- Updates come from this repository's feed (see Updates); a malformed feed does not crash the app, and the update dialog shows once per process.
+- Backups are written safely, a failed export is reported and keeps the selection, and restoring honours the settings templates switch.
+- Settings templates are never saved under a name that is already taken, an edited setting replaces the original, and settings that share a name across databases are kept.
+- A new process starts at the home screen; "force clean env" runs `su` off the main thread.
+- The translator list on the About screen comes from a reviewed copy (see Build and test).
 ### Build and test
 
 - Offline tests of the release scripts and the module shell scripts: `sh .forgejo/tests/run.sh` (needs bash, python3 and base64; the cases that need git, unzip or java are skipped without them, and two kinds run only when asked for: the module-ci.sh build-mode cases with `MODULE_CI_BUILD_TEST=1` as root in a container, the translator-list cases with `TRANSLATORS_GRADLE_TEST=1`, a JDK (`JAVA_HOME`), the Android SDK (`ANDROID_HOME`), a Gradle home that holds the dependencies (`GRADLE_USER_HOME`) and the `external/` submodules). The `tests` workflow ([`.forgejo/workflows/tests.yml`](.forgejo/workflows/tests.yml)) runs them on every push to `main`.
