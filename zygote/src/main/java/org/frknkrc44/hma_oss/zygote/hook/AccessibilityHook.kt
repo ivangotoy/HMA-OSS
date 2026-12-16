@@ -18,7 +18,7 @@ import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACCESSIBILITY_SERVICE_C
 class AccessibilityHook : IFrameworkHook {
     override val TAG = "AccessibilityHook"
 
-    val clientUids = mutableSetOf<IBinder>()
+    val clientUids = ClientBinders()
 
     override fun load() {
         hooker.apply {
@@ -123,3 +123,31 @@ class AccessibilityHook : IFrameworkHook {
 
 /** A client that is a local binder lives in system_server: it is system_server's own manager. */
 internal fun isLocalClient(client: Any?) = (client as? IInterface)?.asBinder() is Binder
+
+/**
+ * The binders of the clients whose addClient was answered for a spoofed app. addClient and removeClient
+ * run on binder threads, and an app that dies never calls removeClient: each binder leaves the set on
+ * its own death, so the set does not grow for the life of system_server.
+ */
+class ClientBinders {
+    private val recipients = HashMap<IBinder, IBinder.DeathRecipient>()
+
+    fun add(binder: IBinder) {
+        val recipient = IBinder.DeathRecipient { remove(binder) }
+        synchronized(recipients) {
+            if (binder in recipients) return
+            // a binder that is already dead throws here and is not kept: its death is never reported
+            if (runCatching { binder.linkToDeath(recipient, 0) }.isFailure) return
+            recipients[binder] = recipient
+        }
+    }
+
+    fun remove(binder: IBinder): Boolean {
+        val recipient = synchronized(recipients) { recipients.remove(binder) } ?: return false
+        // after a death the link is gone already and unlinkToDeath throws
+        runCatching { binder.unlinkToDeath(recipient, 0) }
+        return true
+    }
+
+    operator fun contains(binder: IBinder) = synchronized(recipients) { binder in recipients }
+}

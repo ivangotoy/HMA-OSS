@@ -87,7 +87,7 @@ Module (hooks in system_server):
 - Package manager: `getPackageSetting` is not hooked, so a hidden package always passes through the visibility filter.
 - Sync adapters: the sync adapter types are filtered at the binder methods, where the caller can still be told apart.
 - Input method: the spoofed keyboard is resolved by its service, not only by its package (a package can declare several), and the public enabled-subtype-list method is hooked first (from Android 16 the internal one no longer sees the caller); on Android 10-13, whose current and last subtype methods take no user id, the subtype is spoofed for callers in every user, not only in user 0.
-- Accessibility: system_server's own accessibility client is never answered as a spoofed caller.
+- Accessibility: system_server's own accessibility client is never answered as a spoofed caller; a spoofed app's client is forgotten when the app dies, also without removeClient.
 - Usage stats: the filtered events are returned as a new event list whose string pool is built from the kept events.
 - App zygote services: the app zygote flag is set on a copy of the service info, not on the package's own.
 - Storage isolation: with the alternative data isolation and system apps skipped, every system app stays out of the storage remount, not only the first one found.
