@@ -65,6 +65,7 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 ### Install
 
 - Download `HMA-OSS-ZYGISK-v<version>.zip` from the releases page and install it with your root manager (Zygisk is required).
+- To check a download: `sha256sum HMA-OSS-ZYGISK-v<version>.zip` prints the sha256 that the release notes give for it. The manager app in the zip is signed with this fork's key: `unzip -p HMA-OSS-ZYGISK-v<version>.zip manager.apk > manager.apk && apksigner verify --print-certs manager.apk` (`apksigner` comes with the Android SDK build-tools) prints `certificate SHA-256 digest: 502e6805547cb8750c3498efc473176ca62a503e03273b796182699ca33b830c`.
 - The zip carries the manager app (`manager.apk`): a fresh install puts it into user 0, an update replaces it in every user that has it except user 999 (a dual apps space).
 - Switching from an upstream build: the manager app here is signed with this fork's key under the same package name (`org.frknkrc44.hma_oss`), and the module answers only a manager signed with that key. Android does not update an app with a package signed by another key, so uninstall the upstream manager app before you install this module.
 
