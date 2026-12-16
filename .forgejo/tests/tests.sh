@@ -1159,14 +1159,16 @@ EOF
     MARK_BODY='<!-- upstream-watch -->\nold list'
     # uw <issues.json text> [clone] [translators asset | -]: runs the script on the clone of main (default
     # main); the asset defaults to the clone's own copy, "-" makes its download fail; forge requests in
-    # $UW/stub/log, GitHub requests in $UW/stub/github
+    # $UW/stub/log, GitHub requests in $UW/stub/github; the curl argv and environment records of all runs are
+    # added to $UW/argv-all and $UW/env-all
     uw() { rm -rf "$UW/stub"; mkdir -p "$UW/stub"; printf '%s' "$1" > "$UW/stub/issues.json"
         local clone="$UW/${2:-main}"
         if [ -z "${3:-}" ]; then cp "$clone/.forgejo/translators.json" "$UW/stub/translators.json"
         elif [ "$3" != - ]; then printf '%s' "$3" > "$UW/stub/translators.json"; fi
         env GIT_CONFIG_GLOBAL="$UW/gitconfig" GIT_CONFIG_SYSTEM=/dev/null PATH="$UW/bin:$PATH" UW_STUB="$UW/stub" \
             SERVER_URL=https://forge.example.invalid REPOSITORY=owner/HMA-OSS FORGEJO_TOKEN=made-up-watch-token GITHUB_TOKEN=made-up-watch-token \
-            bash "$ROOT/.forgejo/upstream-watch.sh" "$clone" > "$UW/stub/err" 2>&1; }
+            bash "$ROOT/.forgejo/upstream-watch.sh" "$clone" > "$UW/stub/err" 2>&1
+        local rc=$? f; for f in argv env; do [ ! -e "$UW/stub/$f" ] || cat "$UW/stub/$f" >> "$UW/$f-all"; done; return "$rc"; }
     # uw_body <file>: the issue body of a recorded request
     uw_body() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["body"])' "$1" 2>/dev/null; }
     f0=$FAIL
@@ -1185,8 +1187,6 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
             "- Release build: upstream keeps both lines build() rewrites." \
             "- Translators: upstream'"'"'s translators.json asset equals .forgejo/translators.json."; do
             printf "%s\n" "$b" | grep -qxF -- "$l" || exit 1; done' _ <(uw_body "$UW/stub/post.json")
-    check "upstream watch: the token is in no curl argv" sh -c '! grep -q made-up-watch-token "$1/argv"' _ "$UW/stub"
-    check "upstream watch: the token is in no curl environment (the header file carries it)" sh -c '[ -s "$1/argv" ] && [ ! -e "$1/env" ]' _ "$UW/stub"
     check "upstream watch: the translators download is one plain GET to GitHub, without the forge's token header" sh -c '
         [ "$(wc -l < "$1/github")" = 1 ] && grep -q "^GET https://github.com/example/up/releases/latest/download/translators.json ARGV " "$1/github" &&
         ! grep -qE -- " -H | -K |auth|made-up-watch-token" "$1/github"' _ "$UW/stub"
@@ -1249,6 +1249,8 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
     check "upstream watch: main of the clone unchanged and nothing pushed to upstream" sh -c '
         [ "$(git -C "$1" rev-parse HEAD)" = "$(cat "$2")" ] && [ -z "$(git -C "$1" status --porcelain)" ] &&
         [ "$(git -C "$3" log -1 --format=%s future)" = "Upstream \"two\"" ]' _ "$UW/main" "$UW/main-sha" "$UW/up.git"
+    check "upstream watch, all runs: the token is in no curl argv" sh -c '[ -s "$1/argv-all" ] && ! grep -q made-up-watch-token "$1/argv-all"' _ "$UW"
+    check "upstream watch, all runs: the token is in no curl environment (the header file carries it)" sh -c '[ -s "$1/argv-all" ] && [ ! -e "$1/env-all" ]' _ "$UW"
     [ "$FAIL" = "$f0" ] || { sed 's/^/upstreamwatch err: /' "$UW/stub/err"; sed 's/^/upstreamwatch log: /' "$UW/stub/log"; }
 else
     echo "SKIP upstream watch: no git or python3"
