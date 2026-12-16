@@ -23,9 +23,10 @@
 #   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
 #   CHANGELOG_PATH                  changelog file in the tree ("" = none)
 #   CHANGELOG_FROM_GIT              1 = the changelog lists the first-parent commit subjects of main since
-#                                   the previous release tag (without the update.json commits): release
-#                                   asset changelog.md, update.json changelog, end of the release body
-#                                   (wins over CHANGELOG_PATH)
+#                                   the previous release tag (without the update.json commits; commits
+#                                   that change only .forgejo/ except translators.json, */src/test/, *.md
+#                                   or .github/ are counted in one line): release asset changelog.md,
+#                                   update.json changelog, end of the release body (wins over CHANGELOG_PATH)
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
 #   prebuilt()                      instead of upstream check + build: puts an upstream release zip at
 #                                   "$OUT/module.zip" and a one-line source note in "$OUT/upstream-desc"
@@ -214,15 +215,38 @@ if [ -n "$CHANGELOG_PATH" ] && git cat-file -e "$SRC_SHA:$CHANGELOG_PATH" 2>/dev
     CHANGELOG_URL="$SERVER_URL/$REPOSITORY/raw/commit/$SRC_SHA/$CHANGELOG_PATH"
 fi
 # changes since the previous release of this pipeline (its tags end in -ci<run number>; upstream's tags do
-# not): never empty, an empty changelog makes root managers refuse the update
+# not): never empty, an empty changelog makes root managers refuse the update. A commit that changes only
+# paths that never reach the zip or the APK (CI, tests, docs) is counted in one line instead of listed.
+unshipped_only() {
+    local files f
+    files="$(git diff-tree --no-commit-id --name-only -r "$1^1" "$1")" || die "cannot list the files of $1"
+    [ -n "$files" ] || return 1
+    while IFS= read -r f; do
+        case "$f" in
+            .forgejo/translators.json) return 1 ;;
+            .forgejo/*|*/src/test/*|*.md|.github/*) ;;
+            *) return 1 ;;
+        esac
+    done <<< "$files"
+}
 CHANGES_HEAD="" CHANGES=""
 if [ -n "$CHANGELOG_FROM_GIT" ]; then
     PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*-ci[0-9]*' "$SRC_SHA" 2>/dev/null || true)"
     if [ -n "$PREV_TAG" ]; then
-        SUBJECTS="$(git log --first-parent --format='- %s (%h)' "$PREV_TAG..$SRC_SHA")"
-        CHANGES="$(printf '%s\n' "$SUBJECTS" | grep -v -e '^- update\.json: ' -e '^$' || true)"
+        HIDDEN=0 COMMITS="$(git rev-list --first-parent "$PREV_TAG..$SRC_SHA")"
+        for c in $COMMITS; do
+            s="$(git log -1 --format='- %s (%h)' "$c")"
+            case "$s" in "- update.json: "*) continue ;; esac
+            if unshipped_only "$c"; then HIDDEN=$((HIDDEN + 1)); continue; fi
+            CHANGES="${CHANGES:+$CHANGES$'\n'}$s"
+        done
         CHANGES_HEAD="Changes since $PREV_TAG:"
         CHANGES="${CHANGES:-- no source changes (rebuild)}"
+        case "$HIDDEN" in
+            0) ;;
+            1) CHANGES="$CHANGES"$'\n'"- 1 commit to CI, tests or docs not listed" ;;
+            *) CHANGES="$CHANGES"$'\n'"- $HIDDEN commits to CI, tests or docs not listed" ;;
+        esac
     else
         CHANGES_HEAD="Changes:" CHANGES="- first release from this repository"
     fi

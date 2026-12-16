@@ -717,6 +717,33 @@ if command -v git >/dev/null 2>&1; then
     cl "$CW/untagged" "$(cat "$CW/untagged-src")"; rc=$?
     check "release changelog, no earlier release tag: exit 0, not empty" sh -c '
         [ "$1" = 0 ] && grep -qx -- "- first release from this repository" "$2"' _ "$rc" "$CW/rel/changelog.md"
+    # commits that change only paths that never reach the zip or the APK (.forgejo/ except translators.json,
+    # */src/test/, *.md, .github/) are counted in one line, not listed; a commit with any other path stays
+    (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+        fc() { git -C "$CW/filter" -c user.name=t -c user.email=t@example.invalid "$@"; }
+        fw() { mkdir -p "$CW/filter/$(dirname "$1")" && echo "$2" > "$CW/filter/$1" && fc add -A && fc commit -qm "$3"; }
+        git init -q "$CW/filter" && fc symbolic-ref HEAD refs/heads/main &&
+        fw app/a.kt 1 base && fc tag vmain-0000000-ci1 &&
+        fw .forgejo/module-ci.sh 1 'module-ci.sh: CI only' && fw zygote/src/test/A.kt 1 'tests: test only' &&
+        fw README.md 1 'README: docs only' && fw .github/workflows/x.yml 1 'upstream workflow only' &&
+        fc rev-parse HEAD > "$CW/filter-unshipped" &&
+        fw .forgejo/translators.json '{}' 'translators.json refresh' &&
+        echo 2 > "$CW/filter/README.md" && fw app/b.kt 1 'Docs and app' &&
+        fw .forgejo/update.json 2 'update.json: main-0000000-ci1 (versionCode 2)' && fc rev-parse HEAD > "$CW/filter-src"
+    ) > "$CW/filter.log" 2>&1 || sed 's/^/changelog filter setup: /' "$CW/filter.log"
+    f0=$FAIL
+    cl "$CW/filter" "$(cat "$CW/filter-src")"; rc=$?
+    check "release changelog filter: CI, test, docs and upstream workflow commits counted in one line, translators.json and mixed commits listed" sh -c '
+        [ "$1" = 0 ] && [ "$(grep "^- " "$2" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Docs and app" "- translators.json refresh" \
+            "- 4 commits to CI, tests or docs not listed")" ]' _ "$rc" "$CW/rel/changelog.md"
+    check "release changelog filter: the release body ends with the same list" sh -c '
+        [ "$(tail -n 3 "$1" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Docs and app" "- translators.json refresh" \
+            "- 4 commits to CI, tests or docs not listed")" ]' _ "$CW/rel/body"
+    cl "$CW/filter" "$(cat "$CW/filter-unshipped")"; rc=$?
+    check "release changelog filter, only CI, test and docs commits since the tag: not empty, no source changes and the count" sh -c '
+        [ "$1" = 0 ] && [ "$(grep "^- " "$2")" = "$(printf "%s\n" "- no source changes (rebuild)" "- 4 commits to CI, tests or docs not listed")" ]' \
+        _ "$rc" "$CW/rel/changelog.md"
+    [ "$FAIL" = "$f0" ] || { sed 's/^/changelog filter err: /' "$CW/err"; sed 's/^/changelog filter got: /' "$CW/rel/changelog.md"; }
 else
     echo "SKIP release changelog: no git"
 fi
