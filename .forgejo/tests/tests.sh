@@ -872,7 +872,9 @@ fi
 # main between that fetch and the push gets the push rejected; the release fetches, writes and commits
 # again on the new tip, at most 5 times, and then stops naming the bound. Real: the section from the
 # update.json comment to the feed poll, cut from module-ci.sh; a bare repository as the forge, git_auth
-# stubbed to land a foreign commit on it right before each of the first N pushes.
+# stubbed to land a foreign commit on it right before each of the first N pushes. A push the forge applies
+# while its reply is lost (the stub pushes, then fails) leaves main holding the feed: the retry finds
+# nothing to commit and ends without another push.
 if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     FP="$SCRATCH/feedpush"; mkdir -p "$FP"
     {   echo 'set -euo pipefail'
@@ -887,14 +889,23 @@ if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
         echo '            git -C "$FP_OTHER" commit -qm "foreign $n"; git -C "$FP_OTHER" push -q origin HEAD:refs/heads/main'
         echo '        fi'
         echo '    fi'
+        echo '    if [ "$1" = push ] && [ -n "$FP_LOST" ] && [ "$(wc -l < "$FP_LOG")" = 1 ]; then'
+        echo '        git "$@"'
+        echo '        if [ "$FP_LOST" = foreign ]; then'
+        echo '            git -C "$FP_OTHER" pull -q --ff-only origin main; echo lost > "$FP_OTHER/foreign"; git -C "$FP_OTHER" add foreign'
+        echo '            git -C "$FP_OTHER" commit -qm "foreign after the lost reply"; git -C "$FP_OTHER" push -q origin HEAD:refs/heads/main'
+        echo '        fi'
+        echo '        return 1'
+        echo '    fi'
         echo '    git "$@"'
         echo '}'
         echo 'UPDATE_JSON_PATH=.forgejo/update.json VERSION=main-1111111-ci9 VC=7 TAG=vmain-1111111-ci9 SYNC_ROOT_PROP=""'
         echo 'ZIP=/dev/null ZIP_URL=https://forge.example.invalid/z.zip CHANGELOG_URL=https://forge.example.invalid/c.md UPDATE_URL=https://forge.example.invalid/u.json'
         sed -n '/^# update.json (and the fork-owned module.prop) in main/,/^got=""$/p' "$ROOT/.forgejo/module-ci.sh" | sed '$d'
     } > "$FP/feed.sh"
-    # fp <foreign commits>: fresh forge (bare main with an old update.json), the release's clone and
-    # another clone that lands the foreign commits; output in $FP/err, pushes in $FP/pushes
+    # fp <foreign commits> [lost | foreign]: fresh forge (bare main with an old update.json), the release's clone and
+    # another clone that lands the foreign commits; with lost the first push lands but answers as failed (foreign:
+    # and a foreign commit lands on top of it); output in $FP/err, pushes in $FP/pushes
     fp() {
         rm -rf "$FP/forge.git" "$FP/rel" "$FP/other" "$FP/seed"; : > "$FP/pushes"
         (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
@@ -906,7 +917,7 @@ if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
         ) > "$FP/setup.log" 2>&1 || sed 's/^/feedpush setup: /' "$FP/setup.log"
         (cd "$FP/rel" && env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
             GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid FP_LOG="$FP/pushes" FP_FOREIGN="$1" FP_OTHER="$FP/other" \
-            bash "$FP/feed.sh") > "$FP/err" 2>&1
+            FP_LOST="${2:-}" bash "$FP/feed.sh") > "$FP/err" 2>&1
     }
     check "release feed push: section cut from module-ci.sh" grep -q 'git_auth push -q origin HEAD:refs/heads/main' "$FP/feed.sh"
     f0=$FAIL; fp 1; rc=$?
@@ -920,6 +931,22 @@ if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     check "release feed push, a foreign commit before every push: stops after 5 tries and names the bound, main keeps the foreign commits" sh -c '
         [ "$1" != 0 ] && grep -q "push of update.json failed 5 times" "$2" && [ "$(wc -l < "$3")" = 5 ] &&
         [ "$(git -C "$4" log -1 --format=%s main)" = "foreign 5" ]' _ "$rc" "$FP/err" "$FP/pushes" "$FP/forge.git"
+    [ "$FAIL" = "$f0" ] || sed "s/^/feedpush err: /" "$FP/err"
+    # feed_count <forge>: update.json commits of this release on main; feed_vc <forge>: versionCode in main
+    feed_count() { git -C "$1" log --format=%s main | grep -cx "update.json: main-1111111-ci9 (versionCode 7)" || :; }
+    feed_vc() { git -C "$1" show main:.forgejo/update.json | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"versionCode\"])"; }
+    f0=$FAIL; fp 0 lost; rc=$?
+    check "release feed push, first push applied with its reply lost: exit 0, one update.json commit, no second push" sh -c '
+        [ "$1" = 0 ] && [ "$2" = 1 ] && [ "$3" = 7 ] && [ "$(wc -l < "$4")" = 1 ] && grep -q "main already holds update.json" "$5" &&
+        [ "$(git -C "$6" log -1 --format=%s main)" = "update.json: main-1111111-ci9 (versionCode 7)" ]' \
+        _ "$rc" "$(feed_count "$FP/forge.git")" "$(feed_vc "$FP/forge.git")" "$FP/pushes" "$FP/err" "$FP/forge.git"
+    [ "$FAIL" = "$f0" ] || sed "s/^/feedpush err: /" "$FP/err"
+    f0=$FAIL; fp 0 foreign; rc=$?
+    check "release feed push, reply lost and a foreign commit on top: exit 0, the feed commit kept under it, no second push" sh -c '
+        [ "$1" = 0 ] && [ "$2" = 1 ] && [ "$3" = 7 ] && [ "$(wc -l < "$4")" = 1 ] &&
+        [ "$(git -C "$5" log -1 --format=%s main)" = "foreign after the lost reply" ] &&
+        [ "$(git -C "$5" log -1 --format=%s main^)" = "update.json: main-1111111-ci9 (versionCode 7)" ]' \
+        _ "$rc" "$(feed_count "$FP/forge.git")" "$(feed_vc "$FP/forge.git")" "$FP/pushes" "$FP/forge.git"
     [ "$FAIL" = "$f0" ] || sed "s/^/feedpush err: /" "$FP/err"
 else
     echo "SKIP release feed push: no git or python3"

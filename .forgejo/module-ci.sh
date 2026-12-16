@@ -393,12 +393,17 @@ PY
         sed -i -E "s|^version=.*|version=$(sedq "$VERSION")|; s|^versionCode=.*|versionCode=$VC|; s|^updateJson=.*|updateJson=$(sedq "$UPDATE_URL")|" "$SYNC_ROOT_PROP"
         git add -- "$SYNC_ROOT_PROP"
     fi
+    # nothing staged: main already holds this feed (a push the forge applied while its reply was lost)
+    FEED_NEW=0
+    git diff --cached --quiet && return
+    FEED_NEW=1
     git commit -q -m "update.json: $VERSION (versionCode $VC)"
 }
 FEED_TRIES=5 try=1
 while :; do
     git_auth fetch -q origin main
     feed_commit
+    [ "$FEED_NEW" = 1 ] || { log "main already holds update.json for $VERSION: nothing to push"; break; }
     git_auth push -q origin HEAD:refs/heads/main && break
     [ "$try" -lt "$FEED_TRIES" ] || die "push of update.json failed $FEED_TRIES times (main kept moving, or the push is refused): $TAG is published, $UPDATE_JSON_PATH in main is not updated"
     log "push of update.json rejected (try $try of $FEED_TRIES): fetching main again"
