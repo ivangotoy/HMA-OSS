@@ -1,0 +1,26 @@
+# Weekly: keeps one open issue that lists the upstream commits main does not contain yet, and closes it
+# once main contains them (.forgejo/upstream-watch.sh). Reads git and writes that issue only, with the
+# job's automatic token (FORGEJO_TOKEN): no secrets, no merge, no push.
+name: upstream-watch
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  watch:
+    runs-on: kernelsu-ci
+    timeout-minutes: 10
+    steps:
+      - name: Compare upstream with main, open, update or close the issue
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          # a stalled transfer fails instead of hanging
+          GIT_HTTP_LOW_SPEED_LIMIT: 1024
+          GIT_HTTP_LOW_SPEED_TIME: 60
+        run: |
+          set -eu
+          git clone -q --branch main "$SERVER_URL/$REPOSITORY.git" src
+          bash src/.forgejo/upstream-watch.sh src

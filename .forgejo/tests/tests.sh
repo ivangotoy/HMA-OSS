@@ -1037,6 +1037,78 @@ for m in "changed URL" "changed clause" "second clause"; do
     if targets_ok "$TGT"; then no "build() targets: a tree copy with a $m is refused"; else ok "build() targets: a tree copy with a $m is refused"; fi
 done
 
+# upstream watch (.forgejo/upstream-watch.sh, the weekly upstream-watch workflow): one open issue lists
+# the upstream commits main lacks, and is closed once main has them; an issue a person opened under the
+# same title is left alone; the token reaches curl only through a header file; main is never changed.
+# Real: the script on a local upstream and a clone of main; curl stubbed as the forge's issue API.
+if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    UW="$SCRATCH/upstreamwatch"; mkdir -p "$UW/bin"
+    cat > "$UW/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$UW_STUB/argv"
+m=GET url="" data=""
+while [ $# -gt 0 ]; do
+    case "$1" in -X) m="$2"; shift ;; --data-binary) data="${2#@}"; shift ;; -H) shift ;; http*) url="$1" ;; esac
+    shift
+done
+echo "$m ${url#*/api/v1/repos/}" >> "$UW_STUB/log"
+case "$m $url" in
+    "GET "*"/issues?"*"&page=1") cat "$UW_STUB/issues.json" ;;
+    "GET "*"/issues?"*) echo '[]' ;;
+    "POST "*"/issues") cp "$data" "$UW_STUB/post.json"; echo '{"number":9}' ;;
+    "PATCH "*"/issues/"*) cp "$data" "$UW_STUB/patch.json"; echo '{}' ;;
+    *) echo "unexpected request $m $url" >&2; exit 22 ;;
+esac
+EOF
+    chmod +x "$UW/bin/curl"
+    (   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+        uc() { git -C "$UW/$1" -c user.name=t -c user.email=t@example.invalid "${@:2}"; }
+        git init -q --bare "$UW/up.git" && git -C "$UW/up.git" symbolic-ref HEAD refs/heads/future &&
+        git init -q "$UW/main" && uc main symbolic-ref HEAD refs/heads/main && mkdir "$UW/main/.forgejo" &&
+        printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=future\n' "$UW/up.git" > "$UW/main/.forgejo/module-ci.conf" &&
+        uc main add -A && uc main commit -qm base && uc main push -q "$UW/up.git" HEAD:refs/heads/future &&
+        git clone -q "$UW/up.git" "$UW/upwork" && uc upwork checkout -q future &&
+        uc upwork commit -q --allow-empty -m 'Upstream one' && uc upwork commit -q --allow-empty -m 'Upstream "two"' &&
+        uc upwork push -q origin future && uc main rev-parse HEAD > "$UW/main-sha"
+    ) > "$UW/setup.log" 2>&1 || sed 's/^/upstreamwatch setup: /' "$UW/setup.log"
+    MARK_BODY='<!-- upstream-watch -->\nold list'
+    # uw <issues.json text>: runs the script on the clone of main; requests in $UW/stub/log
+    uw() { rm -rf "$UW/stub"; mkdir -p "$UW/stub"; printf '%s' "$1" > "$UW/stub/issues.json"
+        env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null PATH="$UW/bin:$PATH" UW_STUB="$UW/stub" \
+            SERVER_URL=https://forge.example.invalid REPOSITORY=owner/HMA-OSS FORGEJO_TOKEN=made-up-watch-token \
+            bash "$ROOT/.forgejo/upstream-watch.sh" "$UW/main" > "$UW/stub/err" 2>&1; }
+    f0=$FAIL
+    uw '[]'; rc=$?
+    check "upstream watch, upstream ahead and no issue: one issue opened, listing both commits" sh -c '
+        [ "$1" = 0 ] && [ "$(cat "$2/log")" = "$(printf "%s\n" "GET owner/HMA-OSS/issues?state=open&type=issues&limit=50&page=1" "POST owner/HMA-OSS/issues")" ] &&
+        python3 -I -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+b = d[\"body\"]
+sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contain\" and b.startswith(\"<!-- upstream-watch -->\n\")
+              and \": 2 commits that main\" in b and \"\n- Upstream \\\"two\\\" (\" in b and \"\n- Upstream one (\" in b))" "$2/post.json"' \
+        _ "$rc" "$UW/stub"
+    check "upstream watch: the token is in no curl argv" sh -c '! grep -q made-up-watch-token "$1/argv"' _ "$UW/stub"
+    uw '[{"number":4,"title":"Upstream future has commits main does not contain","body":"opened by a person"},{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
+    check "upstream watch, its issue open: that issue updated, none opened, a person's issue of that title untouched" sh -c '
+        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "PATCH owner/HMA-OSS/issues/5" ] &&
+        grep -q "Upstream one" "$2/patch.json"' _ "$rc" "$UW/stub"
+    git -C "$UW/main" -c user.name=t -c user.email=t@example.invalid pull -q --no-rebase --no-edit "$UW/up.git" future > /dev/null 2>&1
+    git -C "$UW/main" rev-parse HEAD > "$UW/main-sha"
+    uw '[{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
+    check "upstream watch, main contains upstream: its issue closed" sh -c '
+        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "PATCH owner/HMA-OSS/issues/5" ] &&
+        [ "$(cat "$2/patch.json")" = "{\"state\":\"closed\"}" ]' _ "$rc" "$UW/stub"
+    uw '[]'; rc=$?
+    check "upstream watch, main contains upstream and no issue: no request beyond the issue list" sh -c '
+        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "" ]' _ "$rc" "$UW/stub"
+    check "upstream watch: main of the clone unchanged and nothing pushed to upstream" sh -c '
+        [ "$(git -C "$1" rev-parse HEAD)" = "$(cat "$2")" ] && [ -z "$(git -C "$1" status --porcelain)" ] &&
+        [ "$(git -C "$3" log -1 --format=%s future)" = "Upstream \"two\"" ]' _ "$UW/main" "$UW/main-sha" "$UW/up.git"
+    [ "$FAIL" = "$f0" ] || { sed 's/^/upstreamwatch err: /' "$UW/stub/err"; sed 's/^/upstreamwatch log: /' "$UW/stub/log"; }
+else
+    echo "SKIP upstream watch: no git or python3"
+fi
 # module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
 # a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
 # no error line) from a reader that quits after line 1
