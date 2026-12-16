@@ -1144,7 +1144,14 @@ EOF
         uc upwork update-index --add --cacheinfo "160000,$(uc upwork rev-parse HEAD),external/AndroidVMTools" &&
         uc upwork commit -qm 'Upstream submodule bump' && uc upwork push -q origin sub &&
         git clone -q "$UW/main" "$UW/main4" && sed -i 's/^UPSTREAM_BRANCH=.*/UPSTREAM_BRANCH=sub/' "$UW/main4/.forgejo/module-ci.conf" &&
-        uc main4 commit -qam 'Watch sub'
+        uc main4 commit -qam 'Watch sub' &&
+        # an upstream branch whose commit subject and file name hold backticks, a mention, an issue
+        # reference and an image, watched from a fifth clone of main
+        uc upwork checkout -q -b md future~2 && mkdir -p "$UW/upwork/gradle/wrapper" &&
+        echo x > "$UW/upwork/gradle/wrapper/a\`b @someone #12" && uc upwork add -A &&
+        uc upwork commit -qm 'Fix `x` for @someone, see #12 ![i](https://example.invalid/i.png)' && uc upwork push -q origin md &&
+        git clone -q "$UW/main" "$UW/main5" && sed -i 's/^UPSTREAM_BRANCH=.*/UPSTREAM_BRANCH=md/' "$UW/main5/.forgejo/module-ci.conf" &&
+        uc main5 commit -qam 'Watch md'
     ) > "$UW/setup.log" 2>&1 || sed 's/^/upstreamwatch setup: /' "$UW/setup.log"
     printf '[url "%s"]\n\tinsteadOf = https://github.com/example/up.git\n' "$UW/up.git" > "$UW/gitconfig"
     MARK_BODY='<!-- upstream-watch -->\nold list'
@@ -1169,7 +1176,7 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 b = d[\"body\"]
 sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contain\" and b.startswith(\"<!-- upstream-watch -->\n\")
-              and \": 2 commits that main\" in b and \"\n- Upstream \\\"two\\\" (\" in b and \"\n- Upstream one (\" in b))" "$2/post.json"' \
+              and \": 2 commits that main\" in b and \"\n- \`Upstream \\\"two\\\"\` (\" in b and \"\n- \`Upstream one\` (\" in b))" "$2/post.json"' \
         _ "$rc" "$UW/stub"
     check "upstream watch, clean merge: the body says merges cleanly, no Gradle file, both build() lines kept, translators asset equal" sh -c '
         b="$(cat "$1")"; for l in "- Merge: merges cleanly." "- Dependencies: no Gradle build, version or submodule file changed." \
@@ -1201,6 +1208,12 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
     check "upstream watch, upstream moves a submodule only: the body names it under Dependencies" sh -c '
         [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qF -- "- Dependencies: upstream changes \`external/AndroidVMTools\`: regenerate gradle/verification-metadata.xml"' \
         _ "$rc" <(uw_body "$UW/stub/post.json")
+    uw '[]' main5; rc=$?
+    check "upstream watch, upstream subject and file name with backticks, a mention, an issue reference and an image: each one code span in the body" sh -c '
+        [ "$1" = 0 ] && b="$(cat "$2")" &&
+        printf "%s\n" "$b" | grep -qxF -- "- \`\`Fix \`x\` for @someone, see #12 ![i](https://example.invalid/i.png)\`\` ($3)" &&
+        printf "%s\n" "$b" | grep -qF -- "- Dependencies: upstream changes \`\`gradle/wrapper/a\`b @someone #12\`\`: regenerate"' \
+        _ "$rc" <(uw_body "$UW/stub/post.json") "$(git -C "$UW/up.git" rev-parse --short md)"
     uw '[]' main3; rc=$?
     check "upstream watch, conf values quoted and followed by comments: read as sourced, the issue names that upstream and branch" sh -c '
         [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qF -- "Upstream \`https://github.com/example/up.git\` branch \`future\` is at \`$3\`: 2 commits"' \

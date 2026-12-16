@@ -70,7 +70,25 @@ if [ "$N" = 0 ]; then
     exit 0
 fi
 
-git log -n 30 --format='- %s (%h)' HEAD..FETCH_HEAD > "$W/list"
+# upstream text (commit subjects, file names) goes into the issue as CommonMark code spans: the forge
+# renders no mention, issue reference, link or image inside one. The fence is longer than any backtick
+# run in the text, and a space pads text that starts or ends with a backtick or a space
+code() {
+    local f='`' p="" edge='^[` ]|[` ]$'
+    [ -n "$1" ] || return 0
+    while [[ "$1" == *"$f"* ]]; do f+='`'; done
+    [[ "$1" =~ $edge ]] && p=" "
+    printf '%s%s%s%s%s' "$f" "$p" "$1" "$p" "$f"
+}
+# the lines of stdin as code spans, comma separated
+spans() {
+    local l s=""
+    while IFS= read -r l; do [ -z "$l" ] || s="${s:+$s, }$(code "$l")"; done
+    printf '%s' "$s"
+}
+git log -n 30 --format='%h %s' HEAD..FETCH_HEAD | while IFS= read -r l; do
+    printf -- '- %s (%s)\n' "$(code "${l#* }")" "${l%% *}"
+done > "$W/list"
 [ "$N" -le 30 ] || echo "- ... and $((N - 30)) more" >> "$W/list"
 
 # what the merge needs, read-only (nothing is committed, the work tree is not touched); a check that
@@ -85,7 +103,7 @@ merge_check() {
     elif [ "$rc" = 0 ]; then
         echo "- Merge: merges cleanly."
     else
-        echo "- Merge: conflicts in $(sed -n '2,$p' <<< "$out" | sed '/^$/d; s/.*/`&`/' | paste -sd, - | sed 's/,/, /g')."
+        echo "- Merge: conflicts in $(sed -n '2,$p' <<< "$out" | spans)."
     fi
 }
 # dependency and build files upstream changed since the merge base: gradle/verification-metadata.xml
@@ -94,7 +112,7 @@ merge_check() {
 deps_check() {
     local files
     files="$(git diff --name-only HEAD...FETCH_HEAD 2>/dev/null)" || { echo "- Dependencies: check failed."; return; }
-    files="$({ grep -E '(^|/)[^/]*\.gradle\.kts$|^gradle/libs\.versions\.toml$|^gradle/wrapper/|^external/|^\.gitmodules$' <<< "$files" || :; } | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')"
+    files="$({ grep -E '(^|/)[^/]*\.gradle\.kts$|^gradle/libs\.versions\.toml$|^gradle/wrapper/|^external/|^\.gitmodules$' <<< "$files" || :; } | spans)"
     if [ -n "$files" ]; then
         echo "- Dependencies: upstream changes $files: regenerate gradle/verification-metadata.xml in the merge if a dependency changed."
     else
