@@ -704,11 +704,15 @@ if command -v git >/dev/null 2>&1; then
     check "release changelog: update.json changelog is the release's changelog.md" \
         grep -qxF 'https://forge.example.invalid/owner/HMA-OSS/releases/download/vmain-1111111-ci9/changelog.md' "$CW/rel/url"
     check "release changelog: commits since the previous release tag, newest first, no update.json commit" sh -c '
-        [ "$(grep "^- " "$1" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Add two" "- Fix one")" ] &&
+        [ "$(grep "^- " "$1" | sed "s/ (\[[0-9a-f]*\]([^)]*))\$//")" = "$(printf "%s\n" "- Add two" "- Fix one")" ] &&
         grep -qx "Changes since vmain-0000000-ci1:" "$1"' _ "$CW/rel/changelog.md"
     check "release changelog: release body keeps its lines first and ends with the list" sh -c '
         head -n1 "$1" | grep -q "^Built by module-release #9 " && grep -qx "sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  m.zip" "$1" &&
         [ "$(tail -n 2 "$1" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Add two" "- Fix one")" ]' _ "$CW/rel/body"
+    check "release changelog: changelog.md links the commit to its page by full sha, the release body keeps the bare short hash" sh -c '
+        s="$(git -C "$3" rev-parse --short "$4")"
+        grep -qxF -- "- Add two ([$s](https://forge.example.invalid/owner/HMA-OSS/commit/$4))" "$1" && grep -qxF -- "- Add two ($s)" "$2"' \
+        _ "$CW/rel/changelog.md" "$CW/rel/body" "$CW/repo" "$(cat "$CW/src")"
     cl "$CW/repo" "$(cat "$CW/ci")"; rc=$?
     check "release changelog, only an update.json commit since the tag: exit 0, not empty" sh -c '
         [ "$1" = 0 ] && grep -qx -- "- no source changes (rebuild)" "$2"' _ "$rc" "$CW/rel/changelog.md"
@@ -732,7 +736,7 @@ if command -v git >/dev/null 2>&1; then
     f0=$FAIL
     cl "$CW/filter" "$(cat "$CW/filter-src")"; rc=$?
     check "release changelog filter: CI, test, docs and upstream workflow commits counted in one line, translators.json and mixed commits listed" sh -c '
-        [ "$1" = 0 ] && [ "$(grep "^- " "$2" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Docs and app" "- translators.json refresh" \
+        [ "$1" = 0 ] && [ "$(grep "^- " "$2" | sed "s/ (\[[0-9a-f]*\]([^)]*))\$//")" = "$(printf "%s\n" "- Docs and app" "- translators.json refresh" \
             "- 4 commits to CI, tests or docs not listed")" ]' _ "$rc" "$CW/rel/changelog.md"
     check "release changelog filter: the release body ends with the same list" sh -c '
         [ "$(tail -n 3 "$1" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" "- Docs and app" "- translators.json refresh" \
@@ -759,13 +763,23 @@ if command -v git >/dev/null 2>&1; then
     f0=$FAIL
     cl "$CW/merges" "$(cat "$CW/merges-small")"; rc=$?
     check "release changelog merges: the merge line is followed by the commits it brings in, indented, newest first" sh -c '
-        [ "$1" = 0 ] && [ "$(grep -E "^(- |  - )" "$2" | sed "s/ ([0-9a-f]*)\$//")" = "$(printf "%s\n" \
+        [ "$1" = 0 ] && [ "$(grep -E "^(- |  - )" "$2" | sed "s/ (\[[0-9a-f]*\]([^)]*))\$//")" = "$(printf "%s\n" \
             "- Merge upstream future (3 commits)" "  - Upstream \"quoted\" \\back" "  - Upstream 2" "  - Upstream 1" "- Fork fix")" ]' \
         _ "$rc" "$CW/rel/changelog.md"
     check "release changelog merges: the release request carries the subjects as JSON strings" python3 -I -c '
 import json, sys
 body = json.loads(open(sys.argv[1]).read())["body"]
 sys.exit(not any(l.startswith("  - Upstream \"quoted\" \\back (") for l in body.split("\n")))' "$CW/rel/req"
+    check "release changelog merges: changelog.md links every commit, merged ones too, to its page by full sha; the release body keeps bare short hashes" python3 -I -c '
+import re, subprocess, sys
+md = [l for l in open(sys.argv[1]).read().split("\n") if l.startswith(("- ", "  - "))]
+body = [l for l in open(sys.argv[2]).read().split("\n") if l.startswith(("- ", "  - "))]
+ok = len(md) == 5 and len(body) == 5
+for l, b in zip(md, body):
+    m = re.fullmatch(r"(.*) \(\[([0-9a-f]{7,})\]\(https://forge\.example\.invalid/owner/HMA-OSS/commit/([0-9a-f]{40})\)\)", l)
+    ok = ok and bool(m) and m.group(3).startswith(m.group(2)) and b == f"{m.group(1)} ({m.group(2)})" and \
+        subprocess.run(["git", "-C", sys.argv[3], "cat-file", "-e", m.group(3) + "^{commit}"]).returncode == 0
+sys.exit(not ok)' "$CW/rel/changelog.md" "$CW/rel/body" "$CW/merges"
     cl "$CW/merges" "$(cat "$CW/merges-big")"; rc=$?
     check "release changelog merges: a merge bringing in 32 commits lists 30 and counts the rest" sh -c '
         [ "$1" = 0 ] && [ "$(grep -c "^  - Big [0-9]* (" "$2")" = 30 ] && grep -q "^  - Big 32 (" "$2" && ! grep -q "^  - Big [12] (" "$2" &&

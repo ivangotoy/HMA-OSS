@@ -72,7 +72,7 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 ### Updates
 
 - The module's `updateJson` points at [`.forgejo/update.json`](.forgejo/update.json) of this repository, so the root manager offers each new release.
-- Each release lists the commits since the previous release in its `changelog.md` asset; the root manager shows it as the update's changelog, and the release notes end with the same list. Commits that change only the CI scripts, tests or docs (`.forgejo/` except `translators.json`, `*/src/test/`, `*.md`, `.github/`) are not listed one by one: one line counts them. Under an upstream merge line come the upstream commits it brings in (at most 30).
+- Each release lists the commits since the previous release in its `changelog.md` asset, each linked to its commit page; the root manager shows it as the update's changelog, and the release notes end with the same list. Commits that change only the CI scripts, tests or docs (`.forgejo/` except `translators.json`, `*/src/test/`, `*.md`, `.github/`) are not listed one by one: one line counts them. Under an upstream merge line come the upstream commits it brings in (at most 30).
 - The manager app checks [`.forgejo/app-update.json`](.forgejo/app-update.json) for a newer release; its update dialog shows the list of changes first, then the release's versionCode, sha256 and updateJson lines, and its button opens the release page with the module zip.
 
 ### Where this fork behaves differently from upstream

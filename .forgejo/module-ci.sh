@@ -25,7 +25,8 @@
 #                                   that change only .forgejo/ except translators.json, */src/test/, *.md
 #                                   or .github/ are counted in one line; a merge lists the commits it
 #                                   brings in under its line, at most 30): release asset changelog.md,
-#                                   update.json changelog, end of the release body
+#                                   update.json changelog (each commit a link to its page), end of the
+#                                   release body (bare short hashes)
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
 #   release_files()                 optional, release step: writes extra fork-only files for the
 #                                   update.json commit (in-app update feeds) and lists them in
@@ -224,34 +225,42 @@ unshipped_only() {
         esac
     done <<< "$files"
 }
-CHANGES_HEAD="" CHANGES=""
+# CHANGES (release body, release_files: plain text) ends each commit line in its bare short hash,
+# CHANGES_MD (changelog.md: markdown) in a link to the commit page
+CHANGES_HEAD="" CHANGES="" CHANGES_MD=""
+# add_commits <line prefix> <git log arguments>: a subject line for each commit, to both lists
+add_commits() {
+    CHANGES="${CHANGES:+$CHANGES$'\n'}$(git log --format="$1%s (%h)" "${@:2}")"
+    CHANGES_MD="${CHANGES_MD:+$CHANGES_MD$'\n'}$(git log --format="$1%s ([%h]($SERVER_URL/$REPOSITORY/commit/%H))" "${@:2}")"
+}
+add_line() { CHANGES="${CHANGES:+$CHANGES$'\n'}$1" CHANGES_MD="${CHANGES_MD:+$CHANGES_MD$'\n'}$1"; }
 if [ -n "$CHANGELOG_FROM_GIT" ]; then
     PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*-ci[0-9]*' "$SRC_SHA" 2>/dev/null || true)"
     if [ -n "$PREV_TAG" ]; then
         HIDDEN=0 COMMITS="$(git rev-list --first-parent "$PREV_TAG..$SRC_SHA")"
         for c in $COMMITS; do
-            s="$(git log -1 --format='- %s (%h)' "$c")"
-            case "$s" in "- update.json: "*) continue ;; esac
+            s="$(git log -1 --format='%s' "$c")"
+            case "$s" in "update.json: "*) continue ;; esac
             if unshipped_only "$c"; then HIDDEN=$((HIDDEN + 1)); continue; fi
-            CHANGES="${CHANGES:+$CHANGES$'\n'}$s"
+            add_commits '- ' -1 "$c"
             # a merge (an upstream sync) lists the commits it brings in under its line, at most 30
             if git rev-parse -q --verify "$c^2" >/dev/null; then
                 N="$(git rev-list --count "$c^1..$c^2")"
-                [ "$N" = 0 ] || CHANGES="$CHANGES"$'\n'"$(git log -n 30 --format='  - %s (%h)' "$c^1..$c^2")"
-                [ "$N" -le 30 ] || CHANGES="$CHANGES"$'\n'"  - ... and $((N - 30)) more"
+                [ "$N" = 0 ] || add_commits '  - ' -n 30 "$c^1..$c^2"
+                [ "$N" -le 30 ] || add_line "  - ... and $((N - 30)) more"
             fi
         done
         CHANGES_HEAD="Changes since $PREV_TAG:"
-        CHANGES="${CHANGES:-- no source changes (rebuild)}"
+        [ -n "$CHANGES" ] || add_line "- no source changes (rebuild)"
         case "$HIDDEN" in
             0) ;;
-            1) CHANGES="$CHANGES"$'\n'"- 1 commit to CI, tests or docs not listed" ;;
-            *) CHANGES="$CHANGES"$'\n'"- $HIDDEN commits to CI, tests or docs not listed" ;;
+            1) add_line "- 1 commit to CI, tests or docs not listed" ;;
+            *) add_line "- $HIDDEN commits to CI, tests or docs not listed" ;;
         esac
     else
-        CHANGES_HEAD="Changes:" CHANGES="- first release from this repository"
+        CHANGES_HEAD="Changes:"; add_line "- first release from this repository"
     fi
-    printf '# %s %s\n\n%s\n\n%s\n' "$ZIP_PREFIX" "$VERSION" "$CHANGES_HEAD" "$CHANGES" > "$REL/changelog.md"
+    printf '# %s %s\n\n%s\n\n%s\n' "$ZIP_PREFIX" "$VERSION" "$CHANGES_HEAD" "$CHANGES_MD" > "$REL/changelog.md"
     CHANGELOG_URL="$SERVER_URL/$REPOSITORY/releases/download/$TAG/changelog.md"
 fi
 log "version $VERSION versionCode $VC tag $TAG"
