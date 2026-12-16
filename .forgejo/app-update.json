@@ -1,6 +1,6 @@
 {
-  "tag_name": "main-d6b4c37d",
-  "name": "HMA-OSS main-d6b4c37d-ci25",
-  "body": "Changes since vmain-40f3457b-ci22:\n- build: run the JVM unit tests in the release build (d6b4c37d)\n- README: say under the title that this fork has its own releases (c003fac9)\n- update dialog: show the list of changes before the build lines (a0bb1d43)\n- tests: check the shipped translator list's avatar hosts in every run (8bbfc354)\n- Merge upstream future (bcda19f) using last merged 29fbd3b as merge base (bfd8f9b4)\n\nBuilt by module-release #25 from d6b4c37d3da0 (frknkrc44/HMA-OSS@future bcda19fd04c5).\nversionCode 7304978\nsha256 c3bf408e68a6869f752dc6ca52b4da343e83b45b50b964cf25bcfabdd4bb2434  HMA-OSS-ZYGISK-vmain-d6b4c37d-ci25.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json",
-  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/tag/vmain-d6b4c37d-ci25"
+  "tag_name": "main-796dd03e",
+  "name": "HMA-OSS main-796dd03e-ci38",
+  "body": "Changes since vmain-d6b4c37d-ci25:\n- Merge upstream future f153f1c8 (7 commits) into main (c6229911)\n  - Try to patch more AccessibilityHook detections + -3 check for subTypeHook (f153f1c8)\n  - Try to patch the subtype list detection (80c2bc27)\n  - Add removeClient hook for Android 12+ (e0d61677)\n  - Simplify handleSettings in ImmHook (ce77c615)\n  - Connect SELECTED_INPUT_METHOD_SUBTYPE to hook (01ad1dfb)\n  - Try to avoid NPE-based checks in acccessibility (e6059a3c)\n  - Try to avoid fake user id based checks (31202f37)\n- 11 commits to CI, tests or docs not listed\n\nBuilt by module-release #38 from 796dd03e7476 (frknkrc44/HMA-OSS@future f153f1c83c75).\nversionCode 7304998\nsha256 5404d921d43d62eb144bae46a0b4de9b5aaa6d436e40a460d01002fa430e3ef4  HMA-OSS-ZYGISK-vmain-796dd03e-ci38.zip\nupdateJson https://git.digtvbg.com/ivangotoy/HMA-OSS/raw/branch/main/.forgejo/update.json",
+  "html_url": "https://git.digtvbg.com/ivangotoy/HMA-OSS/releases/tag/vmain-796dd03e-ci38"
 }
