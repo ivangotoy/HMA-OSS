@@ -13,6 +13,9 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 SRC="${1:?usage: upstream-watch.sh <clone of main>}"
 : "${SERVER_URL:?}" "${REPOSITORY:?}"
 [ -n "${FORGEJO_TOKEN:-}" ] || die "FORGEJO_TOKEN (the job's automatic token) is not set"
+# the token stays a shell variable: no child (git, python3, curl) gets it in its environment, curl reads
+# it from the header file below (GITHUB_TOKEN, the same token, loses its export too)
+for v in $(compgen -e); do case "$v" in *TOKEN*) export -n "$v" ;; esac; done
 cd "$SRC"
 UP_URL="$(sed -n 's/^UPSTREAM_URL=//p' .forgejo/module-ci.conf)"
 UP_BRANCH="$(sed -n 's/^UPSTREAM_BRANCH=//p' .forgejo/module-ci.conf)"

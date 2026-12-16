@@ -1066,13 +1066,15 @@ done
 
 # upstream watch (.forgejo/upstream-watch.sh, the weekly upstream-watch workflow): one open issue lists
 # the upstream commits main lacks, and is closed once main has them; an issue a person opened under the
-# same title is left alone; the token reaches curl only through a header file; main is never changed.
+# same title is left alone; the token reaches curl only through a header file, never through argv or the
+# environment; main is never changed.
 # Real: the script on a local upstream and a clone of main; curl stubbed as the forge's issue API.
 if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     UW="$SCRATCH/upstreamwatch"; mkdir -p "$UW/bin"
     cat > "$UW/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$UW_STUB/argv"
+[ -z "${FORGEJO_TOKEN+x}${GITHUB_TOKEN+x}" ] || echo "token in the environment" >> "$UW_STUB/env"
 m=GET url="" data=""
 while [ $# -gt 0 ]; do
     case "$1" in -X) m="$2"; shift ;; --data-binary) data="${2#@}"; shift ;; -H) shift ;; http*) url="$1" ;; esac
@@ -1102,7 +1104,7 @@ EOF
     # uw <issues.json text>: runs the script on the clone of main; requests in $UW/stub/log
     uw() { rm -rf "$UW/stub"; mkdir -p "$UW/stub"; printf '%s' "$1" > "$UW/stub/issues.json"
         env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null PATH="$UW/bin:$PATH" UW_STUB="$UW/stub" \
-            SERVER_URL=https://forge.example.invalid REPOSITORY=owner/HMA-OSS FORGEJO_TOKEN=made-up-watch-token \
+            SERVER_URL=https://forge.example.invalid REPOSITORY=owner/HMA-OSS FORGEJO_TOKEN=made-up-watch-token GITHUB_TOKEN=made-up-watch-token \
             bash "$ROOT/.forgejo/upstream-watch.sh" "$UW/main" > "$UW/stub/err" 2>&1; }
     f0=$FAIL
     uw '[]'; rc=$?
@@ -1116,6 +1118,7 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
               and \": 2 commits that main\" in b and \"\n- Upstream \\\"two\\\" (\" in b and \"\n- Upstream one (\" in b))" "$2/post.json"' \
         _ "$rc" "$UW/stub"
     check "upstream watch: the token is in no curl argv" sh -c '! grep -q made-up-watch-token "$1/argv"' _ "$UW/stub"
+    check "upstream watch: the token is in no curl environment (the header file carries it)" sh -c '[ -s "$1/argv" ] && [ ! -e "$1/env" ]' _ "$UW/stub"
     uw '[{"number":4,"title":"Upstream future has commits main does not contain","body":"opened by a person"},{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
     check "upstream watch, its issue open: that issue updated, none opened, a person's issue of that title untouched" sh -c '
         [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "PATCH owner/HMA-OSS/issues/5" ] &&
