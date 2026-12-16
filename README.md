@@ -91,7 +91,7 @@ Module (hooks in system_server):
 - Usage stats: the filtered events are returned as a new event list whose string pool is built from the kept events.
 - App zygote services: the app zygote flag is set on a copy of the service info, not on the package's own.
 - Storage isolation: with the alternative data isolation and system apps skipped, every system app stays out of the storage remount, not only the first one found.
-- Service: the config, status and filter statistics files are replaced through a temporary file and a rename; the new config is watched after each save; the hide cache is cleared when a reload changes the config; the manager's content provider is released after the service binder is handed over (it kept the manager at foreground priority); start-up looks up the package manager inside its error handling; exceptions rethrown by the service carry no frame of its reflective call.
+- Service: the config, status and filter statistics files are replaced through a temporary file and a rename; the new config is watched after each save; the manager's content provider is released after the service binder is handed over (it kept the manager at foreground priority); start-up looks up the package manager inside its error handling; exceptions rethrown by the service carry no frame of its reflective call.
 - Presets: a package event checks every preset, also for a package that is already in one, and finds a package installed in another user only; a GMS connection found on a package event is saved; system apps never go into the accessibility preset; removed apps are dropped from the known app list at boot.
 - Module scripts: the action does not launch the manager after a failed install, a failed install at module installation names the right user, and the module.prop reset renames a full copy over the file instead of writing it in place.
 
@@ -99,7 +99,7 @@ Manager app:
 
 - Updates come from this repository's feed (see Updates); a malformed feed does not crash the app, and the update dialog shows once per process.
 - Backups are written safely, a failed export is reported and keeps the selection, and restoring honours the settings templates switch; a failed log export is reported as failed.
-- Settings templates are never saved under a name that is already taken, an edited setting replaces the original, and settings that share a name across databases are kept.
+- Templates and settings templates are never saved under a name that is already taken, an edited setting replaces the original, and settings that share a name across databases are kept.
 - Lists: tapping an app opens that app, also after the risky-app warning; the log viewer shows every log level (an unknown one no longer crashes it); the filter statistics refresh every row after re-sorting; preset headers and preset rows keep their own look.
 - Launching an app from its settings uses the user that was picked.
 - Screens the system re-creates (settings sub-screens, log tabs, per-app settings) come back instead of crashing, and lists, template editors and toolbar menus stop updating with their view.
