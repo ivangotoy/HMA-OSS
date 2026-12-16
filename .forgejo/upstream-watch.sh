@@ -6,6 +6,8 @@
 # still has the two lines module-ci.conf build() rewrites, and whether upstream's translators.json
 # release asset differs from .forgejo/translators.json. Upstream comes in only through a reviewed
 # merge in main, and module-release.yml stops before it builds while main lacks upstream commits.
+# A body edit sends no notification, so when upstream has moved past the commit the open issue names,
+# the run also adds one comment naming the new tip.
 # This script only reads git and writes that one issue: it never merges, commits or pushes.
 #
 #   upstream-watch.sh <clone of main>
@@ -40,17 +42,18 @@ MARK='<!-- upstream-watch -->'
 TITLE="Upstream $UP_BRANCH has commits main does not contain"
 
 # the open issue this script keeps: its body starts with the marker (an issue a person opened under
-# the same title is never touched)
-ISSUE=""
+# the same title is never touched); SEEN is the upstream commit its body names
+ISSUE="" SEEN=""
 for page in $(seq 1 20); do
     api GET "/issues?state=open&type=issues&limit=50&page=$page" > "$W/issues.json"
     out="$(python3 -I -c '
-import json, sys
+import json, re, sys
 items = json.load(open(sys.argv[1]))
-own = [str(i["number"]) for i in items if (i.get("body") or "").startswith(sys.argv[2])]
-print(len(items), own[0] if own else "-")' "$W/issues.json" "$MARK")"
-    read -r count found <<< "$out"
-    [ "$found" = - ] || { ISSUE="$found"; break; }
+own = [i for i in items if (i.get("body") or "").startswith(sys.argv[2])]
+m = re.search(r"is at `([0-9a-f]{40,64})`", own[0]["body"]) if own else None
+print(len(items), own[0]["number"] if own else "-", m.group(1) if m else "-")' "$W/issues.json" "$MARK")"
+    read -r count found seen <<< "$out"
+    [ "$found" = - ] || { ISSUE="$found" SEEN="$seen"; break; }
     [ "$count" -gt 0 ] || break
 done
 
@@ -136,6 +139,17 @@ json.dump({"title": title, "body": body}, open(out, "w"))' \
 if [ -n "$ISSUE" ]; then
     api PATCH "/issues/$ISSUE" -H 'Content-Type: application/json' --data-binary "@$W/req.json" > /dev/null
     log "updated issue #$ISSUE"
+    if [ "$SEEN" != "$UP_SHA" ]; then
+        python3 -I -c '
+import json, sys
+branch, up, n, out = sys.argv[1:]
+plural = "" if n == "1" else "s"
+json.dump({"body": f"Upstream `{branch}` moved to `{up}`: {n} commit{plural} that main does not contain. "
+                   "The issue text above lists them and what the merge needs."}, open(out, "w"))' \
+            "$UP_BRANCH" "$UP_SHA" "$N" "$W/comment.json"
+        api POST "/issues/$ISSUE/comments" -H 'Content-Type: application/json' --data-binary "@$W/comment.json" > /dev/null
+        log "commented on issue #$ISSUE: upstream moved to $UP_SHA"
+    fi
 else
     ISSUE="$(api POST /issues -H 'Content-Type: application/json' --data-binary "@$W/req.json" |
         python3 -I -c 'import json,sys; print(json.load(sys.stdin)["number"])')"

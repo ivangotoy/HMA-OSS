@@ -1066,8 +1066,8 @@ done
 
 # upstream watch (.forgejo/upstream-watch.sh, the weekly upstream-watch workflow): one open issue lists
 # the upstream commits main lacks and what the merge needs (trial merge, Gradle files, build() lines,
-# translators asset), and is closed once main has them; an issue a person opened under the same title
-# is left alone; the token reaches curl only through a header file, never through argv or the
+# translators asset), and is closed once main has them; when upstream moves past the commit the open
+# issue names, one comment says so; an issue a person opened under the same title is left alone; the token reaches curl only through a header file, never through argv or the
 # environment, and never goes to the translators download; main is never changed.
 # Real: the script on a local upstream (reached through a url.insteadOf for a made-up GitHub URL) and a
 # clone of main; curl stubbed as the forge's issue API and as GitHub's release download.
@@ -1093,6 +1093,7 @@ case "$m $url" in
     "GET "*"/issues?"*"&page=1") cat "$UW_STUB/issues.json" ;;
     "GET "*"/issues?"*) echo '[]' ;;
     "POST "*"/issues") cp "$data" "$UW_STUB/post.json"; echo '{"number":9}' ;;
+    "POST "*"/issues/"*"/comments") cp "$data" "$UW_STUB/comment.json"; echo '{}' ;;
     "PATCH "*"/issues/"*) cp "$data" "$UW_STUB/patch.json"; echo '{}' ;;
     *) echo "unexpected request $m $url" >&2; exit 22 ;;
 esac
@@ -1173,9 +1174,14 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
         printf "%s\n" "$(cat "$3")" | grep -qxF -- "- Translators: check failed (download of upstream'"'"'s translators.json asset)."' \
         _ "$rc" "$UW/stub" <(uw_body "$UW/stub/post.json")
     uw '[{"number":4,"title":"Upstream future has commits main does not contain","body":"opened by a person"},{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
-    check "upstream watch, its issue open: that issue updated, none opened, a person's issue of that title untouched" sh -c '
-        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "PATCH owner/HMA-OSS/issues/5" ] &&
-        grep -q "Upstream one" "$2/patch.json"' _ "$rc" "$UW/stub"
+    check "upstream watch, its issue open on an older upstream: that issue updated and one comment names the new tip, none opened, a person's issue of that title untouched" sh -c '
+        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "$(printf "PATCH owner/HMA-OSS/issues/5\nPOST owner/HMA-OSS/issues/5/comments")" ] &&
+        grep -q "Upstream one" "$2/patch.json" &&
+        python3 -I -c "import json,sys; b=json.load(open(sys.argv[1]))[\"body\"]; sys.exit(not (sys.argv[2] in b and \"2 commits\" in b))" "$2/comment.json" "$3"' \
+        _ "$rc" "$UW/stub" "$(git -C "$UW/up.git" rev-parse future)"
+    uw '[{"number":5,"title":"x","body":"<!-- upstream-watch -->\nUpstream `https://github.com/example/up.git` branch `future` is at `'"$(git -C "$UW/up.git" rev-parse future)"'`: 2 commits"}]'; rc=$?
+    check "upstream watch, its issue open on the current upstream: that issue updated, no comment" sh -c '
+        [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "PATCH owner/HMA-OSS/issues/5" ] && [ ! -e "$2/comment.json" ]' _ "$rc" "$UW/stub"
     git -C "$UW/main" -c user.name=t -c user.email=t@example.invalid pull -q --no-rebase --no-edit "$UW/up.git" future > /dev/null 2>&1
     git -C "$UW/main" rev-parse HEAD > "$UW/main-sha"
     uw '[{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
