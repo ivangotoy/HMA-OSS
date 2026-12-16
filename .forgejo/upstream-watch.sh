@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Upstream watch (.forgejo/workflows/upstream-watch.yml, weekly): while the upstream branch that
 # module-ci.conf names has commits main does not contain, keep one open issue that lists them;
-# once main contains them, close that issue. Upstream comes in only through a reviewed merge in main,
-# and module-release.yml stops before it builds while main lacks upstream commits.
+# once main contains them, close that issue. The issue also says what the merge needs: a trial merge
+# (clean or the conflicted files), Gradle build or version files upstream changed, whether upstream
+# still has the two lines module-ci.conf build() rewrites, and whether upstream's translators.json
+# release asset differs from .forgejo/translators.json. Upstream comes in only through a reviewed
+# merge in main, and module-release.yml stops before it builds while main lacks upstream commits.
 # This script only reads git and writes that one issue: it never merges, commits or pushes.
 #
 #   upstream-watch.sh <clone of main>
@@ -64,15 +67,72 @@ fi
 
 git log -n 30 --format='- %s (%h)' HEAD..FETCH_HEAD > "$W/list"
 [ "$N" -le 30 ] || echo "- ... and $((N - 30)) more" >> "$W/list"
+
+# what the merge needs, read-only (nothing is committed, the work tree is not touched); a check that
+# cannot run says so and the issue is written all the same
+# trial merge: git merge-tree exits 0 when clean, 1 with conflicts (then the conflicted names follow
+# the tree id); an output that does not start with a tree id is a failed check
+merge_check() {
+    local out rc=0
+    out="$(git merge-tree --write-tree --name-only --no-messages HEAD FETCH_HEAD 2>/dev/null)" || rc=$?
+    if ! [[ "$(sed -n 1p <<< "$out")" =~ ^[0-9a-f]{40,64}$ ]] || [ "$rc" -gt 1 ]; then
+        echo "- Merge: check failed (git merge-tree exit $rc)."
+    elif [ "$rc" = 0 ]; then
+        echo "- Merge: merges cleanly."
+    else
+        echo "- Merge: conflicts in $(sed -n '2,$p' <<< "$out" | sed '/^$/d; s/.*/`&`/' | paste -sd, - | sed 's/,/, /g')."
+    fi
+}
+# dependency and build files upstream changed since the merge base: gradle/verification-metadata.xml
+# must be regenerated in the merge when a dependency is added or bumped
+deps_check() {
+    local files
+    files="$(git diff --name-only HEAD...FETCH_HEAD 2>/dev/null)" || { echo "- Dependencies: check failed."; return; }
+    files="$({ grep -E '(^|/)[^/]*\.gradle\.kts$|^gradle/libs\.versions\.toml$|^gradle/wrapper/' <<< "$files" || :; } | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')"
+    if [ -n "$files" ]; then
+        echo "- Dependencies: upstream changes $files: regenerate gradle/verification-metadata.xml in the merge if a dependency changed."
+    else
+        echo "- Dependencies: no Gradle build or version file changed."
+    fi
+}
+# the two upstream lines module-ci.conf build() rewrites in the release workspace (it stops without
+# them), read from upstream's own files (a conflicted merge tree can hold conflict markers)
+targets_check() {
+    local consts=app/src/main/java/icu/nullptr/hidemyapplist/data/AppConstants.kt
+    local common=app/src/main/java/icu/nullptr/hidemyapplist/ui/util/Common.kt moved=""
+    [ "$(git show "FETCH_HEAD:$consts" 2>/dev/null | grep -cF '"https://api.github.com/repos/frknkrc44/HMA-OSS/releases/latest"')" = 1 ] || moved="\`$consts\` (UPDATE_CHECK_URL)"
+    [ "$(git show "FETCH_HEAD:$common" 2>/dev/null | grep -cxF "    name.split('-').last().length == 8")" = 1 ] || moved="${moved:+$moved, }\`$common\` (isTestBuild length clause)"
+    if [ -n "$moved" ]; then
+        echo "- Release build: upstream changed a line build() rewrites in $moved: update build() in .forgejo/module-ci.conf with the merge."
+    else
+        echo "- Release build: upstream keeps both lines build() rewrites."
+    fi
+}
+# upstream's translators.json release asset against the reviewed copy (refreshed with each merge);
+# a plain download: the forge's token header is never sent to it
+translators_check() {
+    local url="${UP_URL%.git}/releases/latest/download/translators.json"
+    case "$UP_URL" in https://github.com/*) ;; *) echo "- Translators: no GitHub upstream, not checked."; return ;; esac
+    if ! curl -fsSL --connect-timeout 30 --max-time 120 "$url" > "$W/translators.json" 2>/dev/null; then
+        echo "- Translators: check failed (download of upstream's translators.json asset)."
+    elif cmp -s "$W/translators.json" .forgejo/translators.json; then
+        echo "- Translators: upstream's translators.json asset equals .forgejo/translators.json."
+    else
+        echo "- Translators: upstream's translators.json asset differs from .forgejo/translators.json: refresh it with the merge."
+    fi
+}
+{ merge_check; deps_check; targets_check; translators_check; } > "$W/checks"
+log "merge checks: $(tr '\n' ' ' < "$W/checks")"
 python3 -I -c '
 import json, sys
-mark, title, url, branch, up, main, n, lst, out = sys.argv[1:]
+mark, title, url, branch, up, main, n, lst, checks, out = sys.argv[1:]
 plural = "" if n == "1" else "s"
 body = (f"{mark}\nUpstream `{url}` branch `{branch}` is at `{up}`: {n} commit{plural} "
         f"that main (`{main}`) does not contain.\n\n{open(lst).read()}\n"
+        f"What the merge needs:\n{open(checks).read()}\n"
         "They come in only through a reviewed merge in main; until then module-release.yml stops before it builds.\n")
 json.dump({"title": title, "body": body}, open(out, "w"))' \
-    "$MARK" "$TITLE" "$UP_URL" "$UP_BRANCH" "$UP_SHA" "$MAIN_SHA" "$N" "$W/list" "$W/req.json"
+    "$MARK" "$TITLE" "$UP_URL" "$UP_BRANCH" "$UP_SHA" "$MAIN_SHA" "$N" "$W/list" "$W/checks" "$W/req.json"
 if [ -n "$ISSUE" ]; then
     api PATCH "/issues/$ISSUE" -H 'Content-Type: application/json' --data-binary "@$W/req.json" > /dev/null
     log "updated issue #$ISSUE"

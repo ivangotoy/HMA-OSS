@@ -1065,10 +1065,12 @@ for m in "changed URL" "changed clause" "second clause"; do
 done
 
 # upstream watch (.forgejo/upstream-watch.sh, the weekly upstream-watch workflow): one open issue lists
-# the upstream commits main lacks, and is closed once main has them; an issue a person opened under the
-# same title is left alone; the token reaches curl only through a header file, never through argv or the
-# environment; main is never changed.
-# Real: the script on a local upstream and a clone of main; curl stubbed as the forge's issue API.
+# the upstream commits main lacks and what the merge needs (trial merge, Gradle files, build() lines,
+# translators asset), and is closed once main has them; an issue a person opened under the same title
+# is left alone; the token reaches curl only through a header file, never through argv or the
+# environment, and never goes to the translators download; main is never changed.
+# Real: the script on a local upstream (reached through a url.insteadOf for a made-up GitHub URL) and a
+# clone of main; curl stubbed as the forge's issue API and as GitHub's release download.
 if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     UW="$SCRATCH/upstreamwatch"; mkdir -p "$UW/bin"
     cat > "$UW/bin/curl" <<'EOF'
@@ -1080,6 +1082,12 @@ while [ $# -gt 0 ]; do
     case "$1" in -X) m="$2"; shift ;; --data-binary) data="${2#@}"; shift ;; -H) shift ;; http*) url="$1" ;; esac
     shift
 done
+case "$url" in
+    https://github.com/*)
+        printf '%s\n' "$m $url ARGV $*" >> "$UW_STUB/github"
+        [ -f "$UW_STUB/translators.json" ] || exit 22
+        cat "$UW_STUB/translators.json"; exit 0 ;;
+esac
 echo "$m ${url#*/api/v1/repos/}" >> "$UW_STUB/log"
 case "$m $url" in
     "GET "*"/issues?"*"&page=1") cat "$UW_STUB/issues.json" ;;
@@ -1094,18 +1102,39 @@ EOF
         uc() { git -C "$UW/$1" -c user.name=t -c user.email=t@example.invalid "${@:2}"; }
         git init -q --bare "$UW/up.git" && git -C "$UW/up.git" symbolic-ref HEAD refs/heads/future &&
         git init -q "$UW/main" && uc main symbolic-ref HEAD refs/heads/main && mkdir "$UW/main/.forgejo" &&
-        printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=future\n' "$UW/up.git" > "$UW/main/.forgejo/module-ci.conf" &&
+        printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=future\n' https://github.com/example/up.git > "$UW/main/.forgejo/module-ci.conf" &&
+        printf '%s\n' '{"madeup1":"https://avatars.githubusercontent.com/u/1"}' > "$UW/main/.forgejo/translators.json" &&
+        mkdir -p "$UW/main/$(dirname "$CONSTS")" "$UW/main/$(dirname "$COMMON")" &&
+        printf 'object AppConstants {\n%s\n}\n' "$UPSTREAM_LINE" > "$UW/main/$CONSTS" && printf '%s\n' "$COMMON_TEXT" > "$UW/main/$COMMON" &&
+        echo base > "$UW/main/shared.txt" &&
         uc main add -A && uc main commit -qm base && uc main push -q "$UW/up.git" HEAD:refs/heads/future &&
         git clone -q "$UW/up.git" "$UW/upwork" && uc upwork checkout -q future &&
         uc upwork commit -q --allow-empty -m 'Upstream one' && uc upwork commit -q --allow-empty -m 'Upstream "two"' &&
-        uc upwork push -q origin future && uc main rev-parse HEAD > "$UW/main-sha"
+        uc upwork push -q origin future && uc main rev-parse HEAD > "$UW/main-sha" &&
+        # a second upstream branch whose merge conflicts, bumps a dependency and moves the update check
+        # URL, watched from a second clone of main whose own commit changes the same file
+        uc upwork checkout -q -b other HEAD~2 && echo upstream > "$UW/upwork/shared.txt" &&
+        mkdir -p "$UW/upwork/gradle" && echo '[versions]' > "$UW/upwork/gradle/libs.versions.toml" &&
+        sed -i 's|/releases/latest"|/releases"|' "$UW/upwork/$CONSTS" &&
+        uc upwork add -A && uc upwork commit -qm 'Upstream conflicting' && uc upwork push -q origin other &&
+        git clone -q "$UW/main" "$UW/main2" && echo fork > "$UW/main2/shared.txt" &&
+        sed -i 's/^UPSTREAM_BRANCH=.*/UPSTREAM_BRANCH=other/' "$UW/main2/.forgejo/module-ci.conf" &&
+        uc main2 commit -qam 'Fork change'
     ) > "$UW/setup.log" 2>&1 || sed 's/^/upstreamwatch setup: /' "$UW/setup.log"
+    printf '[url "%s"]\n\tinsteadOf = https://github.com/example/up.git\n' "$UW/up.git" > "$UW/gitconfig"
     MARK_BODY='<!-- upstream-watch -->\nold list'
-    # uw <issues.json text>: runs the script on the clone of main; requests in $UW/stub/log
+    # uw <issues.json text> [clone] [translators asset | -]: runs the script on the clone of main (default
+    # main); the asset defaults to the clone's own copy, "-" makes its download fail; forge requests in
+    # $UW/stub/log, GitHub requests in $UW/stub/github
     uw() { rm -rf "$UW/stub"; mkdir -p "$UW/stub"; printf '%s' "$1" > "$UW/stub/issues.json"
-        env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null PATH="$UW/bin:$PATH" UW_STUB="$UW/stub" \
+        local clone="$UW/${2:-main}"
+        if [ -z "${3:-}" ]; then cp "$clone/.forgejo/translators.json" "$UW/stub/translators.json"
+        elif [ "$3" != - ]; then printf '%s' "$3" > "$UW/stub/translators.json"; fi
+        env GIT_CONFIG_GLOBAL="$UW/gitconfig" GIT_CONFIG_SYSTEM=/dev/null PATH="$UW/bin:$PATH" UW_STUB="$UW/stub" \
             SERVER_URL=https://forge.example.invalid REPOSITORY=owner/HMA-OSS FORGEJO_TOKEN=made-up-watch-token GITHUB_TOKEN=made-up-watch-token \
-            bash "$ROOT/.forgejo/upstream-watch.sh" "$UW/main" > "$UW/stub/err" 2>&1; }
+            bash "$ROOT/.forgejo/upstream-watch.sh" "$clone" > "$UW/stub/err" 2>&1; }
+    # uw_body <file>: the issue body of a recorded request
+    uw_body() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["body"])' "$1" 2>/dev/null; }
     f0=$FAIL
     uw '[]'; rc=$?
     check "upstream watch, upstream ahead and no issue: one issue opened, listing both commits" sh -c '
@@ -1117,8 +1146,32 @@ b = d[\"body\"]
 sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contain\" and b.startswith(\"<!-- upstream-watch -->\n\")
               and \": 2 commits that main\" in b and \"\n- Upstream \\\"two\\\" (\" in b and \"\n- Upstream one (\" in b))" "$2/post.json"' \
         _ "$rc" "$UW/stub"
+    check "upstream watch, clean merge: the body says merges cleanly, no Gradle file, both build() lines kept, translators asset equal" sh -c '
+        b="$(cat "$1")"; for l in "- Merge: merges cleanly." "- Dependencies: no Gradle build or version file changed." \
+            "- Release build: upstream keeps both lines build() rewrites." \
+            "- Translators: upstream'"'"'s translators.json asset equals .forgejo/translators.json."; do
+            printf "%s\n" "$b" | grep -qxF -- "$l" || exit 1; done' _ <(uw_body "$UW/stub/post.json")
     check "upstream watch: the token is in no curl argv" sh -c '! grep -q made-up-watch-token "$1/argv"' _ "$UW/stub"
     check "upstream watch: the token is in no curl environment (the header file carries it)" sh -c '[ -s "$1/argv" ] && [ ! -e "$1/env" ]' _ "$UW/stub"
+    check "upstream watch: the translators download is one plain GET to GitHub, without the forge's token header" sh -c '
+        [ "$(wc -l < "$1/github")" = 1 ] && grep -q "^GET https://github.com/example/up/releases/latest/download/translators.json ARGV " "$1/github" &&
+        ! grep -qE -- " -H | -K |auth|made-up-watch-token" "$1/github"' _ "$UW/stub"
+    uw '[]' main2 '{"madeup1":"https://avatars.githubusercontent.com/u/2"}'; rc=$?
+    check "upstream watch, conflicting merge: issue opened, the body names the conflicted file, the Gradle file, the moved update check line and the changed translators asset" sh -c '
+        [ "$1" = 0 ] && b="$(cat "$2")" &&
+        printf "%s\n" "$b" | grep -qxF -- "- Merge: conflicts in \`shared.txt\`." &&
+        printf "%s\n" "$b" | grep -qF -- "- Dependencies: upstream changes \`gradle/libs.versions.toml\`: regenerate gradle/verification-metadata.xml" &&
+        printf "%s\n" "$b" | grep -qF -- "- Release build: upstream changed a line build() rewrites in \`$3\` (UPDATE_CHECK_URL)" &&
+        ! printf "%s\n" "$b" | grep -qF -- "isTestBuild" &&
+        printf "%s\n" "$b" | grep -qxF -- "- Translators: upstream'"'"'s translators.json asset differs from .forgejo/translators.json: refresh it with the merge."' \
+        _ "$rc" <(uw_body "$UW/stub/post.json") "$CONSTS"
+    check "upstream watch, conflicting merge: the clone of main is unchanged (no merge left behind)" sh -c '
+        [ -z "$(git -C "$1" status --porcelain)" ] && [ "$(git -C "$1" log -1 --format=%s)" = "Fork change" ]' _ "$UW/main2"
+    uw '[]' main2 -; rc=$?
+    check "upstream watch, translators download fails: the body says the check failed and the issue is still opened" sh -c '
+        [ "$1" = 0 ] && grep -q "^POST owner/HMA-OSS/issues$" "$2/log" &&
+        printf "%s\n" "$(cat "$3")" | grep -qxF -- "- Translators: check failed (download of upstream'"'"'s translators.json asset)."' \
+        _ "$rc" "$UW/stub" <(uw_body "$UW/stub/post.json")
     uw '[{"number":4,"title":"Upstream future has commits main does not contain","body":"opened by a person"},{"number":5,"title":"x","body":"'"$MARK_BODY"'"}]'; rc=$?
     check "upstream watch, its issue open: that issue updated, none opened, a person's issue of that title untouched" sh -c '
         [ "$1" = 0 ] && [ "$(sed -n 2,\$p "$2/log")" = "PATCH owner/HMA-OSS/issues/5" ] &&
