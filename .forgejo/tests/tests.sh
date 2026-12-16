@@ -1011,6 +1011,32 @@ else
     echo "SKIP translators: needs TRANSLATORS_GRADLE_TEST=1, JDK, Android SDK, a filled Gradle home and the external/ submodules"
 fi
 
+# build() rewrites two upstream lines in the release workspace and refuses to build without them: the
+# update check URL in AppConstants.kt and the isTestBuild length clause in Common.kt. An upstream merge
+# that moves either one stops the next release only in the release run; this checks the tree on every
+# test run. Each target must be in build() as the line it looks for and in the tree's file exactly once.
+URL_TARGET='"https://api.github.com/repos/frknkrc44/HMA-OSS/releases/latest"'
+CLAUSE_TARGET="    name.split('-').last().length == 8"
+# targets_ok <root>: both files of <root> hold their target exactly once
+targets_ok() {
+    [ "$(grep -cF -- "$URL_TARGET" "$1/$CONSTS" 2>/dev/null)" = 1 ] &&
+    [ "$(grep -cxF -- "$CLAUSE_TARGET" "$1/$COMMON" 2>/dev/null)" = 1 ]
+}
+check "build() targets: build() looks for the URL and the isTestBuild clause these cases check" sh -c '
+    grep -qF -- "grep -q '"'"'$1'"'"' \"\$f\"" "$3" && grep -qF -- "grep -qxF \"$2\" \"\$f\"" "$3"' _ "$URL_TARGET" "$CLAUSE_TARGET" "$CONF"
+check "build() targets: the tree's AppConstants.kt and Common.kt hold each target exactly once" targets_ok "$ROOT"
+TGT="$SCRATCH/targets"
+for m in "changed URL" "changed clause" "second clause"; do
+    rm -rf "$TGT"; mkdir -p "$TGT/$(dirname "$CONSTS")" "$TGT/$(dirname "$COMMON")"
+    cp "$ROOT/$CONSTS" "$TGT/$CONSTS"; cp "$ROOT/$COMMON" "$TGT/$COMMON"
+    case $m in
+        "changed URL") sed -i 's|api.github.com/repos/frknkrc44/HMA-OSS/releases/latest|api.github.com/repos/frknkrc44/HMA-OSS/releases|' "$TGT/$CONSTS" ;;
+        "changed clause") sed -i "s|^    name.split('-').last().length == 8\$|    name.split('-').last().length >= 8|" "$TGT/$COMMON" ;;
+        "second clause") printf '%s\n' "$CLAUSE_TARGET" >> "$TGT/$COMMON" ;;
+    esac
+    if targets_ok "$TGT"; then no "build() targets: a tree copy with a $m is refused"; else ok "build() targets: a tree copy with a $m is refused"; fi
+done
+
 # module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
 # a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
 # no error line) from a reader that quits after line 1
