@@ -7,6 +7,15 @@ import icu.nullptr.hidemyapplist.common.RiskyPackageUtils
 import java.util.concurrent.ConcurrentHashMap
 
 class HMAServiceDataHolder {
+    internal companion object {
+        // apps pick the names and uids that are looked up: what is kept of them in system_server has a limit
+        const val MAX_CACHED_QUERIES = 4096
+        const val MAX_CACHED_UIDS = 4096
+
+        // a package name is a file name too, and Android 12 and later allow only 223 characters
+        const val MAX_PACKAGE_NAME = 255
+    }
+
     private val filterCountLock = Any()
 
     private data class UidEntry(val caller: String, val queries: MutableSet<String>)
@@ -52,9 +61,12 @@ class HMAServiceDataHolder {
     }
 
     fun putShouldHideUidCache(uid: Int, caller: String, query: String) {
-        uidHideCache.computeIfAbsent(uid) {
+        val queries = uidHideCache.computeIfAbsent(uid) {
             UidEntry(caller, ConcurrentHashMap.newKeySet())
-        }.queries.add(query)
+        }.queries
+
+        // what is not kept is worked out again at the next call
+        if (query.length <= MAX_PACKAGE_NAME && queries.size < MAX_CACHED_QUERIES) queries.add(query)
     }
 
     fun clearUidCache() {
@@ -122,9 +134,13 @@ class HMAServiceDataHolder {
         val req = onRequest()
         if (req.isNullOrEmpty()) return arrayOf()
 
+        if (uidPackagesCache.size >= MAX_CACHED_UIDS) uidPackagesCache.clear()
         uidPackagesCache[uid] = req
         return req
     }
+
+    /** A package that is added can join the packages of a uid that is known already. */
+    fun clearUidPackageCache() = uidPackagesCache.clear()
 
     fun removeUidFromPackageCache(packageName: String) =
         uidPackagesCache.removeIfWithCount { _, packages -> packageName in packages }

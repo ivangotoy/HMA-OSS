@@ -706,6 +706,8 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
         AppPresets.instance.apply {
             when (eventType) {
                 Intent.ACTION_PACKAGE_ADDED -> {
+                    dataHolder.clearUidPackageCache()
+
                     if (packageName == BuildConfig.APP_PACKAGE_NAME && appUid < 0) {
                         appUid = findAndVerifyAppSignature(pms)
                     }
