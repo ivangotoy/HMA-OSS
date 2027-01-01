@@ -46,9 +46,10 @@ object PackageSettingsUtils {
         return runCatching { accessor(packageSettings) }.getOrNull()
     }
 
-    fun getPackagesForUid(uid: Int): Array<String>? {
+    /** Asks the settings of [computer] (Android 13+), or the current ones when it is null. */
+    fun getPackagesForUid(uid: Int, computer: Any? = null): Array<String>? {
         val appId = getAppIdFromCallingUid(uid)
-        val settings = settings ?: return null
+        val settings = (if (computer != null) settingsOf(computer) else settings) ?: return null
         val sus = runCatching {
             resolveGetSettingLPrAccessor(settings)?.invoke(settings, appId)
         }.getOrNull() ?: return service?.pms?.getPackagesForUid(uid)
@@ -93,18 +94,7 @@ object PackageSettingsUtils {
             service?.pmn?.let {
                 val pms = it.javaClass.getDeclaredField("mPm").apply { isAccessible = true }.get(it)
 
-                val computer = pms.javaClass.getMethod("snapshotComputer").invoke(pms)
-                val innerField = ceClazz.getDeclaredField("mSettings").apply {
-                    isAccessible = true
-                }.get(computer)
-
-                try {
-                    innerField.javaClass.getDeclaredField("mSettings").apply {
-                        isAccessible = true
-                    }.get(innerField)
-                } catch(_: NoSuchFieldException) {
-                    return innerField
-                }
+                settingsOf(pms.javaClass.getMethod("snapshotComputer").invoke(pms))
             }
         } else {
             service?.pms?.let {
@@ -112,6 +102,20 @@ object PackageSettingsUtils {
                     isAccessible = true
                 }.get(it)
             }
+        }
+    }
+
+    private fun settingsOf(computer: Any): Any? {
+        val innerField = ceClazz.getDeclaredField("mSettings").apply {
+            isAccessible = true
+        }.get(computer)
+
+        return try {
+            innerField.javaClass.getDeclaredField("mSettings").apply {
+                isAccessible = true
+            }.get(innerField)
+        } catch(_: NoSuchFieldException) {
+            innerField
         }
     }
 

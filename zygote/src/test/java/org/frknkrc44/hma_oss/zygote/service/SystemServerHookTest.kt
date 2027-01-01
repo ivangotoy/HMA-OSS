@@ -27,20 +27,45 @@ class SystemServerHookTest {
 
             SystemServerHook.init()
 
-            // the init thread waits 250 ms before its first lookup below Android 11 (the JVM reports SDK 0)
-            val deadline = System.currentTimeMillis() + 10_000
-            while (lookupThread.get(null) == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
-            val initThread = lookupThread.get(null) as Thread?
-            assertNotNull("no service lookup from the init thread", initThread)
-            initThread!!.join(10_000)
-            assertFalse("init thread still running", initThread.isAlive)
+            awaitInitThread()
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(oldHandler)
-            // classLoader is lateinit: a null backing field is its unset state
-            SystemServerHook::class.java.getDeclaredField("classLoader").set(null, null)
-            lookupThread.set(null, null)
+            reset()
         }
 
         assertEquals(emptyList<Throwable>(), uncaught.toList())
+    }
+
+    /** On Android 10 and 11 the class loader comes late when the system server jars are compiled first. */
+    @Test
+    fun lateClassLoaderStillStartsTheService() {
+        try {
+            lookupThread.set(null, null)
+            SystemServerHook.init()
+
+            // a search of 100 tries of 100 ms has given up by now
+            Thread.sleep(11_000)
+            SystemServerHook.classLoader = javaClass.classLoader
+
+            awaitInitThread()
+        } finally {
+            reset()
+        }
+    }
+
+    private fun awaitInitThread() {
+        // the init thread waits 250 ms before its first lookup below Android 11 (the JVM reports SDK 0)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (lookupThread.get(null) == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        val initThread = lookupThread.get(null) as Thread?
+        assertNotNull("no service lookup from the init thread", initThread)
+        initThread!!.join(10_000)
+        assertFalse("init thread still running", initThread.isAlive)
+    }
+
+    private fun reset() {
+        // classLoader is lateinit: a null backing field is its unset state
+        SystemServerHook::class.java.getDeclaredField("classLoader").set(null, null)
+        lookupThread.set(null, null)
     }
 }

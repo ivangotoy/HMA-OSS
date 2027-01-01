@@ -98,6 +98,7 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
                 val backupContent = contentResolver
                     .openInputStream(uri)!!.reader().use { it.readText() }
                 importedConfig = JsonConfig.parse(backupContent)
+                markEverything()
                 loadScreenContents()
             } catch (cause: Throwable) {
                 showToast(R.string.home_import_file_damaged)
@@ -122,7 +123,10 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
         )
 
         if (isBackupMode) {
+            // a view made again (back from the default template editor) keeps the selection
+            val isFirstView = !::importedConfig.isInitialized
             importedConfig = ConfigManager.getRawConfig(true)
+            if (isFirstView) markEverything()
             loadScreenContents()
         }  else if (::importedConfig.isInitialized) {
             loadScreenContents()
@@ -151,12 +155,14 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
         )
     }
 
+    private fun markEverything() {
+        markedForBackup[BRCategory.APP]!!.sync(importedConfig.scope.keys)
+        markedForBackup[BRCategory.TEMPLATE]!!.sync(importedConfig.templates.keys)
+        markedForBackup[BRCategory.SETTINGS_TEMPLATE]!!.sync(importedConfig.settingsTemplates.keys)
+    }
+
     private fun loadScreenContents() {
         binding.mainLayout.isVisible = true
-
-        markedForBackup[BRCategory.APP]!!.addAll(importedConfig.scope.keys)
-        markedForBackup[BRCategory.TEMPLATE]!!.addAll(importedConfig.templates.keys)
-        markedForBackup[BRCategory.SETTINGS_TEMPLATE]!!.addAll(importedConfig.settingsTemplates.keys)
 
         with(binding.manageApps) {
             text = getString(R.string.backup_restore_apps)

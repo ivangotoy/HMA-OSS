@@ -7,6 +7,8 @@ import androidx.annotation.RequiresApi
 import icu.nullptr.hidemyapplist.common.OSUtils
 import org.frknkrc44.hma_oss.zygote.util.CollectionUtils.firstOrNullWithType
 import org.frknkrc44.hma_oss.zygote.util.PackageSettingsUtils.getPackageName
+import org.frknkrc44.hma_oss.zygote.util.PackageSettingsUtils.getPackagesForUid
+import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.binderLocalScope
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.dumpArgs
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.APPS_FILTER_IMPL_CLASS
@@ -92,7 +94,10 @@ open class PmsHookTarget33 : PmsHookTargetBase() {
                     hookData,
                     { frame.getArgument(2) as? Int },
                     { getPackageName(frame.getArgument(4)) },
-                    ::getPackagesForUidLocal,
+                    {
+                        // not cached: an app installed again into a shared uid counts at once
+                        binderLocalScope { getPackagesForUid(it, frame.getArgument(1) /* CE */) }
+                    },
                     true,
                 )
             }

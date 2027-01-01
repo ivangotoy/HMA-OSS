@@ -85,21 +85,21 @@ Module (hooks in system_server):
 - Broadcasts: a receiver hidden from the sender is skipped through the system's broadcast skip policy on the per-process broadcast queues (the default from Android 14), as if a permission kept it out, instead of the broadcast being rewritten; on the legacy queues a broadcast that replaces a queued one is filtered too.
 - Device policy: device and profile owners and the supervision component are hidden in the replies of the device policy service's binder methods, not in its internal owner records, which the service also reads for its own checks.
 - Installer: the Play Store itself never gets the faked installer answer, which would give it an installer's rights over every user app; the answers for system apps stay faked.
-- Package manager: `getPackageSetting` is not hooked, so a hidden package always passes through the visibility filter.
+- Package manager: `getPackageSetting` is not hooked, so a hidden package always passes through the visibility filter; on Android 13 and later that filter looks up the caller's packages on each query instead of in the cache, so an app installed again into a shared uid counts at once; a hidden name in the native service's `getNamesForUids` is an empty string on every Android version, as the system answers for an unknown uid.
 - Sync adapters: the sync adapter types are filtered at the binder methods, where the caller can still be told apart.
 - Input method: the spoofed keyboard is resolved by its service, not only by its package (a package can declare several), and the public enabled-subtype-list method is hooked first (from Android 16 the internal one no longer sees the caller); on Android 10-13, whose current and last subtype methods take no user id, the subtype is spoofed for callers in every user, not only in user 0.
 - Accessibility: system_server's own accessibility client is never answered as a spoofed caller.
 - Usage stats: the filtered events are returned as a new event list whose string pool is built from the kept events.
 - App zygote services: the app zygote flag is set on a copy of the service info, not on the package's own.
 - Storage isolation: with the alternative data isolation and system apps skipped, every system app stays out of the storage remount, not only the first one found.
-- Service: the config, status and filter statistics files are replaced through a temporary file and a rename; the new config is watched after each save; the manager's content provider is released after the service binder is handed over (it kept the manager at foreground priority); start-up looks up the package manager inside its error handling; exceptions rethrown by the service carry no frame of its reflective call.
+- Service: the config, status and filter statistics files are replaced through a temporary file and a rename; the new config is watched after each save; the manager's content provider is released after the service binder is handed over (it kept the manager at foreground priority); start-up waits for the system server's class loader without a time limit and looks up the package manager inside its error handling; exceptions rethrown by the service carry no frame of its reflective call.
 - Presets: a package event checks every preset, also for a package that is already in one, and finds a package installed in another user only; a GMS connection found on a package event is saved; system apps never go into the accessibility preset; removed apps are dropped from the known app list at boot.
 - Module scripts: the action does not launch the manager after a failed install, and the module.prop reset renames a full copy over the file instead of writing it in place.
 
 Manager app:
 
 - Updates come from this repository's feed (see Updates); a malformed feed does not crash the app, and the update dialog shows once per process.
-- Backups are written safely, a failed export is reported and keeps the selection, and restoring honours the settings templates switch; a failed log export is reported as failed.
+- Backups are written safely, a failed export is reported and keeps the selection, so does editing the app config for new apps from that screen, and restoring honours the settings templates switch; a failed log export is reported as failed.
 - Templates and settings templates are never saved under a name that is already taken, an edited setting replaces the original, and settings that share a name across databases are kept.
 - Lists: tapping an app opens that app, also after the risky-app warning; the log viewer shows every log level (an unknown one no longer crashes it); the filter statistics refresh every row after re-sorting; preset headers and preset rows keep their own look.
 - Launching an app from its settings uses the user that was picked.

@@ -57,11 +57,10 @@ object SystemServerHook {
             }
 
             if (!this::classLoader.isInitialized) {
-                var count = 0
-
                 logI(TAG) { "Trying to invoke 11- mode" }
 
-                while (!this::classLoader.isInitialized && count++ < 100) {
+                // no limit: the loader comes only after the system server jars are compiled
+                while (!this::classLoader.isInitialized) {
                     try {
                         Looper.getMainLooper()?.thread?.contextClassLoader?.apply {
                             loadClass(SYSTEM_SERVER_CLASS)
@@ -76,11 +75,7 @@ object SystemServerHook {
                 }
             }
 
-            if (this::classLoader.isInitialized) {
-                onSystemServer()
-            } else {
-                logE(TAG) { "Class loader finder failed!!!" }
-            }
+            onSystemServer()
         }
     }
 }
