@@ -28,6 +28,11 @@ class MainActivity : AppCompatActivity() {
     var currentConfiguration: Configuration? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Navigation opens the screen an extra names, and Android 10 takes the sender's package name as
+        // it is given: another app could open a screen that saves before the home screen has loaded the
+        // config. This app reads no extras.
+        intent.replaceExtras(null as Bundle?)
+
         super.onCreate(processStart.stateToRestore(savedInstanceState))
 
         enableEdgeToEdge()
