@@ -14,6 +14,7 @@ import org.frknkrc44.hma_oss.zygote.util.ZLUtils.dumpArgs
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.returnType
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACCESSIBILITY_SERVICE_CLASS
+import java.util.concurrent.ConcurrentHashMap
 
 class AccessibilityHook : IFrameworkHook {
     override val TAG = "AccessibilityHook"
@@ -21,8 +22,8 @@ class AccessibilityHook : IFrameworkHook {
     private val globalUserIds = arrayOf(-2, -3)
     private val allowedUserIds get() = arrayOf(getCallingUser()) + globalUserIds
 
-    private val userClients = mutableMapOf<Int, MutableSet<IBinder>>()
-    private val globalClients = mutableSetOf<IBinder>()
+    private val userClients = ConcurrentHashMap<Int, ClientSet>()
+    private val globalClients = ClientSet()
 
     override fun load() {
         hooker.apply {
@@ -92,7 +93,6 @@ class AccessibilityHook : IFrameworkHook {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         (callback as? IInterface)?.asBinder()?.let {
                             try {
-                                it.linkToDeath({ getClients(userId).remove(it) }, 0)
                                 getClients(userId).add(it)
                             } catch (_: Throwable) {}
                         }
@@ -130,11 +130,11 @@ class AccessibilityHook : IFrameworkHook {
         }
     }
 
-    private fun getClients(userId: Int): MutableSet<IBinder> {
+    private fun getClients(userId: Int): ClientSet {
         return if (userId in globalUserIds) {
             globalClients
         } else {
-            userClients.computeIfAbsent(userId) { mutableSetOf() }
+            userClients.computeIfAbsent(userId) { ClientSet() }
         }
     }
 
@@ -144,3 +144,28 @@ class AccessibilityHook : IFrameworkHook {
 
 /** A client that is a local binder lives in system_server: it is system_server's own manager. */
 internal fun isLocalClient(client: Any?) = (client as? IInterface)?.asBinder() is Binder
+
+/**
+ * The clients answered here, each with one death recipient however often an app adds it: every link holds
+ * a global reference, and system_server aborts when too many of them are left.
+ */
+internal class ClientSet {
+    private val recipients = HashMap<IBinder, IBinder.DeathRecipient>()
+
+    @Synchronized
+    fun add(client: IBinder) {
+        if (client in recipients) return
+
+        val recipient = IBinder.DeathRecipient { remove(client) }
+        client.linkToDeath(recipient, 0)
+        recipients[client] = recipient
+    }
+
+    @Synchronized
+    fun remove(client: IBinder): Boolean {
+        val recipient = recipients.remove(client) ?: return false
+        // a dead client has no link any more
+        runCatching { client.unlinkToDeath(recipient, 0) }
+        return true
+    }
+}
