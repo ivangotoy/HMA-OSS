@@ -13,6 +13,7 @@ import icu.nullptr.hidemyapplist.common.Utils.getUserFromCallingUid
 import org.frknkrc44.hma_oss.zygote.service.SystemServerHook
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.PackageManagerUtils.callerHasPermission
+import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.binderLocalScope
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getIntField
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getObjectField
@@ -40,13 +41,17 @@ abstract class InstallerHookTargetBase : IFrameworkHook {
         )
     }
 
+    // kept until the next boot, so not asked as the app that happens to come first: the answer is refused
+    // to an app of another user, and hidden from an app the Play Store is hidden from
     protected val psPackageInfo by lazy {
         try {
-            pms.getPackageInfoCompat(
-                VENDING_PACKAGE_NAME,
-                PackageManager.GET_SIGNING_CERTIFICATES.toLong(),
-                0
-            )
+            binderLocalScope {
+                pms.getPackageInfoCompat(
+                    VENDING_PACKAGE_NAME,
+                    PackageManager.GET_SIGNING_CERTIFICATES.toLong(),
+                    0
+                )
+            }
         } catch (_: Throwable) {
             null
         }
