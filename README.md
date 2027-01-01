@@ -77,7 +77,7 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 
 ### Where this fork behaves differently from upstream
 
-Besides the release pipeline under `.forgejo/` and the JVM unit tests, the fork keeps these changes in upstream's code that upstream does not have (`git diff upstream/future main` shows all of them). Report a problem with one of these here, everything else upstream.
+Besides the release pipeline under `.forgejo/` and the JVM unit tests, the fork keeps these changes in upstream's code that upstream does not have (`git diff upstream/future main` shows all of them). Report a problem with one of these here, everything else upstream. The issue form here is upstream's and asks for a debug version: give the release tag (`v<version>`) as the version.
 
 Module (hooks in system_server):
 
@@ -92,24 +92,32 @@ Module (hooks in system_server):
 - Usage stats: the filtered events are returned as a new event list whose string pool is built from the kept events.
 - App zygote services: the app zygote flag is set on a copy of the service info, not on the package's own.
 - Storage isolation: with the alternative data isolation and system apps skipped, every system app stays out of the storage remount, not only the first one found.
-- Service: the config, status and filter statistics files are replaced through a temporary file and a rename; the new config is watched after each save; the manager's content provider is released after the service binder is handed over (it kept the manager at foreground priority); start-up waits for the system server's class loader without a time limit and looks up the package manager inside its error handling; exceptions rethrown by the service carry no frame of its reflective call.
+- Service: the status and filter statistics files and a migrated config are replaced through a temporary file and a rename, as upstream does for a saved config, and config and status reach the disk before the rename; the new config is watched after each save; the manager's content provider is released after the service binder is handed over (it kept the manager at foreground priority); start-up waits for the system server's class loader without a time limit and looks up the package manager inside its error handling; exceptions rethrown by the service carry no frame of its reflective call.
 - Presets: a package event checks every preset, also for a package that is already in one, and finds a package installed in another user only; a GMS connection found on a package event is saved; system apps never go into the accessibility preset; removed apps are dropped from the known app list at boot.
-- Module scripts: the action does not launch the manager after a failed install, and the module.prop reset renames a full copy over the file instead of writing it in place.
+- Module scripts: the action prints the error of a failed manager install and does not launch the manager after it, and the module.prop reset renames a full copy over the file instead of writing it in place.
 
 Manager app:
 
+- Service connection: one death link per service binder, and the app closes its end of the pipe after a config write.
 - Updates come from this repository's feed (see Updates); a malformed feed does not crash the app, and the update dialog shows once per process.
 - Backups are written safely, a failed export is reported and keeps the selection, so does editing the app config for new apps from that screen, and restoring honours the settings templates switch; a failed log export is reported as failed.
 - Templates and settings templates are never saved under a name that is already taken, an edited setting replaces the original, and settings that share a name across databases are kept.
 - Lists: tapping an app opens that app, also after the risky-app warning; the log viewer shows every log level (an unknown one no longer crashes it); the filter statistics refresh every row after re-sorting; preset headers and preset rows keep their own look.
 - Launching an app from its settings uses the user that was picked.
 - Screens the system re-creates (settings sub-screens, log tabs, per-app settings) come back instead of crashing, and lists, template editors and toolbar menus stop updating with their view.
-- A new process starts at the home screen; "force clean env" runs `su` off the main thread and closes the process afterwards.
+- A new process starts at the home screen; "force clean env" runs `su` off the main thread and closes the `su` process afterwards.
 - The translator list on the About screen comes from a reviewed copy (see Build and test).
+
+Build files:
+
+- `zygote/build.gradle.kts` replaces `/` in the version name where it is part of a file name, as upstream's `app/build.gradle.kts` does.
+- `.github/workflows` (not run on this forge): the secrets reach the key step as environment variables, `curl` gets the Telegram bot URL on stdin and prints no verbose log, and the `docs:` check of pull requests reads their title.
+
 ### Build and test
 
 - Offline tests of the release scripts and the module shell scripts: `sh .forgejo/tests/run.sh` (needs bash, python3 and base64; the cases that need git, unzip or java are skipped without them, and two kinds run only when asked for: the module-ci.sh build-mode cases with `MODULE_CI_BUILD_TEST=1` as root in a container, the translator-list cases with `TRANSLATORS_GRADLE_TEST=1`, a JDK (`JAVA_HOME`), the Android SDK (`ANDROID_HOME`), a Gradle home that holds the dependencies (`GRADLE_USER_HOME`) and the `external/` submodules). The `tests` workflow ([`.forgejo/workflows/tests.yml`](.forgejo/workflows/tests.yml)) runs them on every push to `main`.
 - Upstream watch: [`.forgejo/workflows/upstream-watch.yml`](.forgejo/workflows/upstream-watch.yml) runs weekly and by hand; while upstream `future` has commits that `main` does not contain, it keeps one open issue that lists them and says what the merge needs: whether it merges cleanly (else the conflicted files), which Gradle build, version or submodule files upstream changed (then `gradle/verification-metadata.xml` is regenerated in the merge), whether upstream still has the two lines the release build rewrites, and whether upstream's `translators.json` release asset differs from the reviewed copy ([`.forgejo/upstream-watch.sh`](.forgejo/upstream-watch.sh)); when upstream moves again while the issue is open, it also adds a comment naming the new upstream commit, and it closes the issue once `main` contains them. It uses only the job's automatic token and never merges or pushes.
+- Before the Gradle commands below, in a fresh clone: `git submodule update --init --recursive && git update-ref refs/remotes/origin/master HEAD` (the build reads a file of the submodule and counts the commits on that ref, which this repository lacks; the release build does both itself).
 - JVM unit tests: `./gradlew :common:testDebugUnitTest :zygote:testDebugUnitTest :app:testDebugUnitTest` (JDK 21, Android SDK, a `local.properties` file (an empty one works) and the usual debug keystore `~/.android/debug.keystore`).
 - Module zip: `./gradlew prebuild :app:assemble :zygote:assemble` writes `zygote/build/outputs/magisk/release/*.zip`; the signing key comes from `local.properties` (`storePassword`, `keyAlias`, `keyPassword`, `fileDir`). The release build ([`.forgejo/module-ci.conf`](.forgejo/module-ci.conf) `build()`) runs the JVM unit tests in the same Gradle start (`prebuild :app:assemble :zygote:assemble :app:testDebugUnitTest :common:testDebugUnitTest :zygote:testDebugUnitTest`), so a failing test stops the release; it creates a throwaway debug keystore for them under the build user's home when there is none.
 - The translator list on the About screen comes from [`.forgejo/translators.json`](.forgejo/translators.json), a reviewed copy of upstream's `translators.json` release asset, refreshed with each upstream merge; a build without a Crowdin key reads it instead of downloading upstream's latest one and stops when it is missing or malformed.
