@@ -227,7 +227,8 @@ class ImmHook : IFrameworkHook {
 
                 val pkg = imiId.substringBefore('/')
 
-                val enabledIMs = imManager?.enabledInputMethodList ?: emptyList()
+                // asked as the app: refused for an app of another user, which must not end this hook
+                val enabledIMs = runCatching { imManager?.enabledInputMethodList }.getOrNull() ?: emptyList()
                 if (service.shouldHide(caller, pkg)) {
                     val list = mutableListOf<InputMethodSubtype>().apply {
                         enabledIMs.forEach {
