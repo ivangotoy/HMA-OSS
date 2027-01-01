@@ -72,8 +72,10 @@ fi
 
 # upstream text (commit subjects, file names) goes into the issue as CommonMark code spans: the forge
 # renders no mention, issue reference, link or image inside one. The fence is longer than any backtick
-# run in the text, and a space pads text that starts or ends with a backtick or a space
+# run in the text, and a space pads text that starts or ends with a backtick or a space. A carriage
+# return, which git keeps in a subject, is a line end for the forge and would end the span
 code() {
+    set -- "${1//$'\r'/ }"
     local f='`' p="" edge='^[` ]|[` ]$'
     [ -n "$1" ] || return 0
     while [[ "$1" == *"$f"* ]]; do f+='`'; done

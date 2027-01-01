@@ -1198,7 +1198,12 @@ EOF
         echo x > "$UW/upwork/gradle/wrapper/a\`b @someone #12" && uc upwork add -A &&
         uc upwork commit -qm 'Fix `x` for @someone, see #12 ![i](https://example.invalid/i.png)' && uc upwork push -q origin md &&
         git clone -q "$UW/main" "$UW/main5" && sed -i 's/^UPSTREAM_BRANCH=.*/UPSTREAM_BRANCH=md/' "$UW/main5/.forgejo/module-ci.conf" &&
-        uc main5 commit -qam 'Watch md'
+        uc main5 commit -qam 'Watch md' &&
+        # an upstream branch whose commit subject holds carriage returns, watched from a sixth clone of main
+        uc upwork checkout -q -b cr future~2 && echo x > "$UW/upwork/cr" && uc upwork add -A &&
+        uc upwork commit -qm "$(printf 'Fix a\r\r[Merge steps](https://example.invalid/steps)')" && uc upwork push -q origin cr &&
+        git clone -q "$UW/main" "$UW/main6" && sed -i 's/^UPSTREAM_BRANCH=.*/UPSTREAM_BRANCH=cr/' "$UW/main6/.forgejo/module-ci.conf" &&
+        uc main6 commit -qam 'Watch cr'
     ) > "$UW/setup.log" 2>&1 || sed 's/^/upstreamwatch setup: /' "$UW/setup.log"
     printf '[url "%s"]\n\tinsteadOf = https://github.com/example/up.git\n' "$UW/up.git" > "$UW/gitconfig"
     MARK_BODY='<!-- upstream-watch -->\nold list'
@@ -1261,6 +1266,10 @@ sys.exit(not (d[\"title\"] == \"Upstream future has commits main does not contai
         printf "%s\n" "$b" | grep -qxF -- "- \`\`Fix \`x\` for @someone, see #12 ![i](https://example.invalid/i.png)\`\` ($3)" &&
         printf "%s\n" "$b" | grep -qF -- "- Dependencies: upstream changes \`\`gradle/wrapper/a\`b @someone #12\`\`: regenerate"' \
         _ "$rc" <(uw_body "$UW/stub/post.json") "$(git -C "$UW/up.git" rev-parse --short md)"
+    uw '[]' main6; rc=$?
+    check "upstream watch, upstream subject with carriage returns: one code span on one line in the body" sh -c '
+        [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qxF -- "- \`Fix a  [Merge steps](https://example.invalid/steps)\` ($3)"' \
+        _ "$rc" <(uw_body "$UW/stub/post.json") "$(git -C "$UW/up.git" rev-parse --short cr)"
     uw '[]' main3; rc=$?
     check "upstream watch, conf values quoted and followed by comments: read as sourced, the issue names that upstream and branch" sh -c '
         [ "$1" = 0 ] && printf "%s\n" "$(cat "$2")" | grep -qF -- "Upstream \`https://github.com/example/up.git\` branch \`future\` is at \`$3\`: 2 commits"' \
