@@ -53,7 +53,7 @@ fi
 install_manager() {
   # we need to determine the manager app was installed or not at first
   installed=0
-  for user in $(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\([0-9][0-9]*\):.*/\1/p')
+  for user in $(pm list users 2>/dev/null | sed -n 's/^[^{]*UserInfo{\([0-9][0-9]*\):.*/\1/p')
   do
     # if path detected in user then install the manager app for it (except Xiaomi's dual app space)
     if [ "$user" != "999" ] && pm path --user $user org.frknkrc44.hma_oss &> /dev/null
@@ -77,7 +77,7 @@ install_manager() {
 }
 
 install_launch_manager() {
-  for user in $(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\([0-9][0-9]*\):.*/\1/p')
+  for user in $(pm list users 2>/dev/null | sed -n 's/^[^{]*UserInfo{\([0-9][0-9]*\):.*/\1/p')
   do
     # if path detected in user then install the manager app for it (except Xiaomi's dual app space)
     if [ "$user" != "999" ] && pm path --user $user org.frknkrc44.hma_oss &> /dev/null

@@ -228,8 +228,8 @@ cp "$ASSETS/action.sh" "$ASSETS/manager.sh" "$M/"; printf ':\n' > "$M/update_des
 cat > "$M/bin/pm" <<'EOF'
 #!/bin/sh
 case "$1" in
-    list) printf 'Users:\n\tUserInfo{0:Owner:c13} running\n' ;;
-    path) [ -n "${STUB_PRESENT:-}" ] || exit 1; echo package:/data/app/made-up/base.apk ;;
+    list) printf 'Users:\n\tUserInfo{0:Owner:c13} running\n'; [ -z "${STUB_USER_10:-}" ] || printf '\tUserInfo{10:%s:1030} running\n' "$STUB_USER_10" ;;
+    path) [ -n "${STUB_PRESENT:-}" ] || [ "$3" = "${STUB_PRESENT_IN:-none}" ] || exit 1; echo package:/data/app/made-up/base.apk ;;
     install) echo "pm install $*" >> "$STUB_LOG"; exit "${STUB_INSTALL_RC:-0}" ;;
 esac
 EOF
@@ -248,6 +248,10 @@ check "action: install ok: launched for user 0" grep -q '^am start .*--user 0' "
 STUB_PRESENT=1 action; rc=$?
 check "action: already installed: exit 0" [ "$rc" = 0 ]
 check "action: already installed: launched, no install" sh -c '! grep -q "^pm install" "$1" && grep -q "^am start" "$1"' _ "$M/log"
+# a user's name is text of its own: only the id in front of it is the user's
+out="$(PATH="$M/bin:$PATH" STUB_LOG="$M/log" STUB_USER_10='Work UserInfo{77:x' STUB_PRESENT_IN=10 \
+    bash -c 'ui_print() { echo "$*"; }; MODPATH="$1"; . "$1/customize.d/35-install-manager-app.sh"' _ "$ASSETS" 2>&1)"
+check "35-install: a user named like another user's entry keeps the own id" grep -qxF -- '- Installing manager app update for user 10' <<< "$out"
 
 # hmaoss.sh (boot-completed) resets module.prop from module.prop.bak by renaming a full copy over
 # it: a copy in place leaves an empty or partial module.prop for the root manager if the boot is cut
