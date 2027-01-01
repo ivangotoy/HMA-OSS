@@ -263,7 +263,7 @@ check "hmaoss: module.prop replaced by a rename, not rewritten in place" [ "$(st
 check "hmaoss: no temp file left" [ ! -e "$HM/mod/module.prop.tmp" ]
 
 # module-ci.sh build mode hands the signing secrets to the build user as environment, never as
-# argv. Build mode chowns the tree, drops to uid 1000 and then runs `kill -9 -1` as uid 1000, so this
+# argv. Build mode chowns the tree, drops to uid 1000 and then runs `kill -9 -- -1` as uid 1000, so this
 # runs only when asked for (MODULE_CI_BUILD_TEST=1), as root, inside a container.
 if [ -n "${MODULE_CI_BUILD_TEST:-}" ] && [ "$(id -u)" = 0 ] && [ -f /.dockerenv ]; then
     B="$SCRATCH/bm"; mkdir -p "$B/shim" "$B/work/.forgejo"
@@ -519,7 +519,7 @@ check "load_conf: functions the caller exports are dropped, the conf's build() k
 
 # build step (module-ci.sh build): whatever the build user started is killed after the build,
 # failed or not. setpriv and chown are stubs: the stub records a kill and never runs it (here the
-# test user may well be the build uid, and `kill -9 -1` would end this session).
+# test user may well be the build uid, and `kill -9 -- -1` would end this session).
 if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     echo "SKIP module-ci.sh build step: no bash or git"
 else
@@ -554,7 +554,7 @@ EOF
         if [ "$_k" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
         else _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
-            && ! grep -q "unbound variable" "$_b/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$_b/setpriv.log"; then
+            && ! grep -q "unbound variable" "$_b/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$_b/setpriv.log"; then
             ok "module-ci.sh build step $_k${1:+ (caller exports $*)}: exit as expected, build user's processes killed"
         else
             no "module-ci.sh build step $_k${1:+ (caller exports $*)} (rc=$_rc, $_res, kills: $(grep -c kill-requested "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
