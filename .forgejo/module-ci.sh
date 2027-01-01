@@ -32,6 +32,7 @@
 #                                   update.json commit (in-app update feeds) and lists them in
 #                                   RELEASE_FILES; sees VERSION VC TAG ZIP_NAME ZIP_URL ZIP_SHA ZIP_SIZE
 #                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL CHANGES_HEAD CHANGES
+#                                   CHANGES_BODY
 # Removed, no longer read: SYNC_ROOT_PROP (module.prop in main synced to the release), CHANGELOG_PATH
 # (changelog file in the tree; CHANGELOG_FROM_GIT replaces it) and prebuilt() (an upstream release zip
 # instead of the upstream check and build()). A conf that still sets them gets build() and the upstream check.
@@ -253,15 +254,35 @@ unshipped_only() {
         esac
     done <<< "$files"
 }
-# CHANGES (release body, release_files: plain text) ends each commit line in its bare short hash,
-# CHANGES_MD (changelog.md: markdown) in a link to the commit page
-CHANGES_HEAD="" CHANGES="" CHANGES_MD=""
-# add_commits <line prefix> <git log arguments>: a subject line for each commit, to both lists
-add_commits() {
-    CHANGES="${CHANGES:+$CHANGES$'\n'}$(git log --format="$1%s (%h)" "${@:2}")"
-    CHANGES_MD="${CHANGES_MD:+$CHANGES_MD$'\n'}$(git log --format="$1%s ([%h]($SERVER_URL/$REPOSITORY/commit/%H))" "${@:2}")"
+# Three lists of the same lines. CHANGES (release_files: plain text) ends each commit line in its bare
+# short hash. The other two are markdown, where the subjects, upstream's too, stand as code spans: no
+# link, image or mention in one is live. CHANGES_BODY (release body) ends in the bare short hash as well,
+# CHANGES_MD (changelog.md) in a link to the commit page
+CHANGES_HEAD="" CHANGES="" CHANGES_BODY="" CHANGES_MD=""
+# text as a CommonMark code span, as in upstream-watch.sh: the fence is longer than any backtick run in
+# the text, and a space pads text that starts or ends with a backtick or a space
+code() {
+    local f='`' p="" edge='^[` ]|[` ]$'
+    [ -n "$1" ] || return 0
+    while [[ "$1" == *"$f"* ]]; do f+='`'; done
+    if [[ "$1" =~ $edge ]]; then p=" "; fi
+    printf '%s%s%s%s%s' "$f" "$p" "$1" "$p" "$f"
 }
-add_line() { CHANGES="${CHANGES:+$CHANGES$'\n'}$1" CHANGES_MD="${CHANGES_MD:+$CHANGES_MD$'\n'}$1"; }
+add_line() { # <line> [line of the release body] [line of changelog.md]
+    CHANGES="${CHANGES:+$CHANGES$'\n'}$1"
+    CHANGES_BODY="${CHANGES_BODY:+$CHANGES_BODY$'\n'}${2:-$1}"
+    CHANGES_MD="${CHANGES_MD:+$CHANGES_MD$'\n'}${3:-$1}"
+}
+# add_commits <line prefix> <git log arguments>: a subject line for each commit, to all lists. A carriage
+# return, which git keeps in a subject, is a line end for the forge and would end the code span
+add_commits() {
+    local log h H s
+    log="$(git log --format='%h %H %s' "${@:2}")"
+    while read -r h H s; do
+        s="${s//$'\r'/ }"
+        add_line "$1$s ($h)" "$1$(code "$s") ($h)" "$1$(code "$s") ([$h]($SERVER_URL/$REPOSITORY/commit/$H))"
+    done <<< "$log"
+}
 if [ -n "$CHANGELOG_FROM_GIT" ]; then
     PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*-ci[0-9]*' "$SRC_SHA" 2>/dev/null || true)"
     if [ -n "$PREV_TAG" ]; then
@@ -371,7 +392,7 @@ trap cleanup EXIT
 [ "$(http_code "/tags/$TAG")" = 404 ] || die "tag $TAG exists (or the check failed)"
 BODY="$(printf 'Built by module-release #%s from %s (%s).\nversionCode %s\nsha256 %s  %s\nupdateJson %s' \
     "$RUN_NUMBER" "${SRC_SHA:0:12}" "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL")"
-[ -z "$CHANGES" ] || BODY="$BODY"$'\n\n'"$CHANGES_HEAD"$'\n'"$CHANGES"
+[ -z "$CHANGES" ] || BODY="$BODY"$'\n\n'"$CHANGES_HEAD"$'\n'"$CHANGES_BODY"
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"tag_name":sys.argv[1],"target_commitish":"main","name":sys.argv[2],"body":sys.argv[3],"draft":True}))' "$TAG" "$ZIP_PREFIX $VERSION" "$BODY")"
 DRAFT_REQUESTED=1
 RELEASE_ID="$(api POST /releases -H 'Content-Type: application/json' -d "$REQ" | jget id)"
