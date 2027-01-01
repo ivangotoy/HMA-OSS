@@ -151,16 +151,17 @@ class ContentProviderHook : IFrameworkHook {
 
                     val args = frame.dumpArgs()
 
-                    val methodIdx = args.indexOfFirst {
-                        it is String && findCallRequestIsCorrect(it)
-                    }
+                    val methodIdx = callMethodIndex(args.size)
                     if (methodIdx < 1) return@hookBefore hookData.doSkipAfter()
 
                     val authority = args[methodIdx - 1] as? String
                     if (authority?.substringAfterLast('@') != AUTHORITY_NAME)
                         return@hookBefore hookData.doSkipAfter()
 
-                    val method = args[methodIdx] as String
+                    val method = args[methodIdx] as? String
+                    if (method == null || !findCallRequestIsCorrect(method))
+                        return@hookBefore hookData.doSkipAfter()
+
                     val database = method.substringAfter('_')
 
                     val name = args[methodIdx + 1] as? String
@@ -255,3 +256,10 @@ class ContentProviderHook : IFrameworkHook {
         }
     }
 }
+
+/**
+ * Where ContentProvider.Transport.call has its method: on every version it ends with authority, method,
+ * argument and extras. What stands before (package, on Android 11 also the attribution tag) is text the
+ * app picks, so the method is not looked up by what it says.
+ */
+internal fun callMethodIndex(argumentCount: Int) = argumentCount - 3
