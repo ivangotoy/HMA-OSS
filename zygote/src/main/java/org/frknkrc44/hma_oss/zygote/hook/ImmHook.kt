@@ -228,12 +228,6 @@ class ImmHook : IFrameworkHook {
                 val pkg = imiId.substringBefore('/')
 
                 val enabledIMs = imManager?.enabledInputMethodList ?: emptyList()
-                val enabledIM = enabledIMs.firstOrNull { it.packageName == pkg }
-                if (enabledIM == null) {
-                    setReturn(Collections.emptyList())
-                    return@hookAfter
-                }
-
                 if (service.shouldHide(caller, pkg)) {
                     val list = mutableListOf<InputMethodSubtype>().apply {
                         enabledIMs.forEach {
@@ -289,6 +283,18 @@ class ImmHook : IFrameworkHook {
                     replacementItem.database,
                 )
             }
+            Constants.INPUT_METHODS_SUBTYPE_HISTORY -> {
+                val first = (enabled.firstOrNull()
+                    ?: if (fakeIMInfo.subtypeCount > 0) {
+                        fakeIMInfo.getSubtypeAt(0)
+                    } else null)?.hashCode() ?: -1
+
+                return ReplacementItem(
+                    replacementItem.name,
+                    "${fakeIMInfo.id};$first",
+                    replacementItem.database,
+                )
+            }
         }
 
         return null
@@ -302,7 +308,7 @@ class ImmHook : IFrameworkHook {
         // Android 10-13 declare these methods without the user id parameter: there argument 1 is the
         // frame's return slot, not a user id
         val userId = subtypeCallUserId(frame.type().parameterCount(), getCallingUser()) { frame.getArgument(1) }
-        if (userId !in arrayOf(getCallingUser(), -3)) return
+        if (userId != getCallingUser()) return
 
         val callingApps = getPackagesForUidLocal()
 

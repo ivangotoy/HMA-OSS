@@ -8,19 +8,23 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.clearFragmentResultListener
+import androidx.fragment.app.setFragmentResultListener
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.navArgs
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.androidbroadcast.vbpd.viewBinding
-import icu.nullptr.hidemyapplist.common.CollectionUtils.removeIf
+import icu.nullptr.hidemyapplist.common.CollectionUtils.removeIfWithCount
 import icu.nullptr.hidemyapplist.common.CollectionUtils.sync
 import icu.nullptr.hidemyapplist.common.Constants.CONFIG_VERSION_NO_SETTINGS
 import icu.nullptr.hidemyapplist.common.JsonConfig
 import icu.nullptr.hidemyapplist.common.Utils.cleanRemnantsFromConfig
+import icu.nullptr.hidemyapplist.data.AppConstants
 import icu.nullptr.hidemyapplist.service.ConfigManager
 import icu.nullptr.hidemyapplist.ui.util.applyPageWindowInsets
 import icu.nullptr.hidemyapplist.ui.util.contentResolver
 import icu.nullptr.hidemyapplist.ui.util.navController
+import icu.nullptr.hidemyapplist.ui.util.navigate
 import icu.nullptr.hidemyapplist.ui.util.setupToolbar
 import icu.nullptr.hidemyapplist.ui.util.showToast
 import icu.nullptr.hidemyapplist.util.PackageHelper.loadAppLabel
@@ -114,11 +118,13 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
                         else R.string.home_restore_config
             ),
             menuRes = R.menu.menu_backup_restore,
-            onMenuOptionSelected = this@BackupRestoreFragment::onMenuOptionSelected
+            onMenuOptionSelected = ::onMenuOptionSelected
         )
 
         if (isBackupMode) {
             importedConfig = ConfigManager.getRawConfig(true)
+            loadScreenContents()
+        }  else if (::importedConfig.isInitialized) {
             loadScreenContents()
         } else {
             binding.mainLayout.isVisible = false
@@ -180,6 +186,10 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
                 if (isBackupMode) R.string.backup_restore_backup_settings
                 else R.string.backup_restore_restore_settings
             )
+
+            setOnCheckedChangeListener { _, value ->
+                binding.defaultConfig.buttonEnabled = isRestoreDefaultConfigEnabled(value)
+            }
         }
 
         with(binding.switchOverwriteApps) {
@@ -224,6 +234,26 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
                         R.string.backup_restore_append
                     }
                 )
+            }
+        }
+
+        with(binding.defaultConfig) {
+            buttonEnabled = isRestoreDefaultConfigEnabled()
+
+            setOnClickListener {
+                setFragmentResultListener("bulk_app_settings") { _, bundle ->
+                    val appConfigStr = bundle.getString("appConfig")
+                    importedConfig.defaultConfig =
+                        if (appConfigStr != null) JsonConfig.AppConfig.parse(appConfigStr) else null
+                    clearFragmentResultListener("bulk_app_settings")
+                }
+                val args = AppSettingsV2FragmentArgs(
+                    packageName = "bulk_config",
+                    inputConfig = importedConfig.defaultConfig?.toString(),
+                    mode = AppConstants.APP_CONFIG_MODE_BULK_CONFIG,
+                    customSubtitle = getString(R.string.settings_default_config),
+                )
+                navigate(R.id.nav_app_settings, args.toBundle())
             }
         }
 
@@ -285,15 +315,15 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
                 ConfigManager.getRawConfig(false)
             }
 
+            val currentConfig = ConfigManager.getRawConfig(true)
             if (!includeSettings || importedConfig.configVersion == CONFIG_VERSION_NO_SETTINGS) {
-                val currentConfig = ConfigManager.getRawConfig(true)
-
                 currentConfig.scope.sync(importedConfig.scope)
                 currentConfig.templates.sync(importedConfig.templates)
                 currentConfig.settingsTemplates.sync(importedConfig.settingsTemplates)
 
                 ConfigManager.importConfig(currentConfig.toString())
             } else {
+                importedConfig.disabledHooks.sync(currentConfig.disabledHooks)
                 ConfigManager.importConfig(importedConfig.toString())
             }
 
@@ -305,15 +335,15 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
     }
 
     private fun clearNotImportedItems(onFinish: () -> Unit) {
-        importedConfig.scope.removeIf { pkg, _ ->
+        importedConfig.scope.removeIfWithCount { pkg, _ ->
             !markedForBackup[BRCategory.APP]!!.contains(pkg)
         }
 
-        importedConfig.templates.removeIf { template, _ ->
+        importedConfig.templates.removeIfWithCount { template, _ ->
             !markedForBackup[BRCategory.TEMPLATE]!!.contains(template)
         }
 
-        importedConfig.settingsTemplates.removeIf { template, _ ->
+        importedConfig.settingsTemplates.removeIfWithCount { template, _ ->
             !markedForBackup[BRCategory.SETTINGS_TEMPLATE]!!.contains(template)
         }
 
@@ -353,13 +383,15 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
     }
 
     private fun onImportFailed(cause: Throwable) {
-        MaterialAlertDialogBuilder(requireContext())
+        val context = requireContext()
+
+        MaterialAlertDialogBuilder(context)
             .setCancelable(false)
             .setTitle(R.string.home_import_failed)
             .setMessage(cause.message)
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(R.string.show_crash_log) { _, _ ->
-                MaterialAlertDialogBuilder(requireActivity())
+                MaterialAlertDialogBuilder(context)
                     .setCancelable(false)
                     .setTitle(R.string.home_import_failed)
                     .setMessage(cause.stackTraceToString())
@@ -368,6 +400,9 @@ class BackupRestoreFragment : Fragment(R.layout.fragment_backup_restore) {
             }
             .show()
     }
+
+    private fun isRestoreDefaultConfigEnabled(enabled: Boolean = includeSettings) =
+        enabled && importedConfig.configVersion != CONFIG_VERSION_NO_SETTINGS
 }
 
 /** Writes [text] to the stream [open] gives; false when there is no stream or the document provider fails. */

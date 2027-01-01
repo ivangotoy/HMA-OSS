@@ -18,7 +18,11 @@ import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACCESSIBILITY_SERVICE_C
 class AccessibilityHook : IFrameworkHook {
     override val TAG = "AccessibilityHook"
 
-    val clientUids = ClientBinders()
+    private val globalUserIds = arrayOf(-2, -3)
+    private val allowedUserIds get() = arrayOf(getCallingUser()) + globalUserIds
+
+    private val userClients = mutableMapOf<Int, MutableSet<IBinder>>()
+    private val globalClients = mutableSetOf<IBinder>()
 
     override fun load() {
         hooker.apply {
@@ -81,11 +85,19 @@ class AccessibilityHook : IFrameworkHook {
                 if (callback == null) return@hookBefore
 
                 val userId = args[2] as Int
-                if (userId !in arrayOf(getCallingUser(), -3)) return@hookBefore
+                if (userId !in allowedUserIds) return@hookBefore
 
                 val caller = getPackagesForUidLocal().firstOrNull { callerIsSpoofed(it) }
                 if (caller != null) {
-                    (callback as? IInterface)?.asBinder()?.let { clientUids.add(it) }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        (callback as? IInterface)?.asBinder()?.let {
+                            try {
+                                it.linkToDeath({ getClients(userId).remove(it) }, 0)
+                                getClients(userId).add(it)
+                            } catch (_: Throwable) {}
+                        }
+                    }
+
                     hookData.result = 0L
                 }
             }
@@ -102,18 +114,27 @@ class AccessibilityHook : IFrameworkHook {
                     if (callback == null) return@hookAfter
 
                     val userId = args[2] as Int
-                    if (userId !in arrayOf(getCallingUser(), -3)) return@hookAfter
+                    if (userId !in allowedUserIds) return@hookAfter
 
-                    val caller = getPackagesForUidLocal().firstOrNull { callerIsSpoofed(it) }
-                    val remove = (callback as? IInterface)?.asBinder()?.let {
-                        clientUids.remove(it)
-                    } ?: false
-                    if (caller != null && remove) {
+                    val caller = getPackagesForUidLocal().firstOrNull { caller ->
+                        callerIsSpoofed(caller) && (callback as? IInterface)?.asBinder()?.let {
+                            getClients(userId).remove(it)
+                        } ?: false
+                    }
+                    if (caller != null) {
                         hookData.throwable = null
                         hookData.result = true
                     }
                 }
             }
+        }
+    }
+
+    private fun getClients(userId: Int): MutableSet<IBinder> {
+        return if (userId in globalUserIds) {
+            globalClients
+        } else {
+            userClients.computeIfAbsent(userId) { mutableSetOf() }
         }
     }
 
@@ -123,31 +144,3 @@ class AccessibilityHook : IFrameworkHook {
 
 /** A client that is a local binder lives in system_server: it is system_server's own manager. */
 internal fun isLocalClient(client: Any?) = (client as? IInterface)?.asBinder() is Binder
-
-/**
- * The binders of the clients whose addClient was answered for a spoofed app. addClient and removeClient
- * run on binder threads, and an app that dies never calls removeClient: each binder leaves the set on
- * its own death, so the set does not grow for the life of system_server.
- */
-class ClientBinders {
-    private val recipients = HashMap<IBinder, IBinder.DeathRecipient>()
-
-    fun add(binder: IBinder) {
-        val recipient = IBinder.DeathRecipient { remove(binder) }
-        synchronized(recipients) {
-            if (binder in recipients) return
-            // a binder that is already dead throws here and is not kept: its death is never reported
-            if (runCatching { binder.linkToDeath(recipient, 0) }.isFailure) return
-            recipients[binder] = recipient
-        }
-    }
-
-    fun remove(binder: IBinder): Boolean {
-        val recipient = synchronized(recipients) { recipients.remove(binder) } ?: return false
-        // after a death the link is gone already and unlinkToDeath throws
-        runCatching { binder.unlinkToDeath(recipient, 0) }
-        return true
-    }
-
-    operator fun contains(binder: IBinder) = synchronized(recipients) { binder in recipients }
-}

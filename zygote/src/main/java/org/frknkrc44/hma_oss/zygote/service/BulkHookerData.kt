@@ -1,5 +1,6 @@
 package org.frknkrc44.hma_oss.zygote.service
 
+import com.v7878.unsafe.invoke.EmulatedStackFrame
 import com.v7878.vmtools.HookTransformer
 
 class HookData(initialValue: Any? = null) {
@@ -9,7 +10,9 @@ class HookData(initialValue: Any? = null) {
     var skipAfter: Boolean = false
         private set
 
-    val sharedData = mutableMapOf<String, Any?>()
+    val sharedData by lazy(LazyThreadSafetyMode.NONE) {
+        mutableMapOf<String, Any?>()
+    }
 
     var result: Any? = initialValue
         set(newValue) {
@@ -30,4 +33,8 @@ data class HookElement(
     val argumentCount: Int = -1,
 ) {
     var hookFinished: Boolean = false
+}
+
+fun interface HookCallback {
+    fun onHook(methodName: String, frame: EmulatedStackFrame, hookData: HookData)
 }

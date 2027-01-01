@@ -216,14 +216,15 @@ fi
 ASSETS="$ROOT/zygote/src/main/assets"
 
 # a failed fresh install names user 0
-out="$(sh -c 'ui_print() { echo "$*"; }
+# (bash: the script sources manager.sh, which dash does not know as "source")
+out="$(bash -c 'ui_print() { echo "$*"; }
 pm() { case "$1" in install) return 1 ;; esac; return 0; }
-MODPATH=/made/up; . "$1"' _ "$ASSETS/customize.d/35-install-manager-app.sh" 2>&1)"
+MODPATH="$1"; . "$1/customize.d/35-install-manager-app.sh"' _ "$ASSETS" 2>&1)"
 check "35-install: failed fresh install names user 0" grep -qxF '! Cannot install the manager app for user 0' <<< "$out"
 
 # action.sh launches the manager only when it is installed
 M="$SCRATCH/mod"; mkdir -p "$M/bin"
-cp "$ASSETS/action.sh" "$M/action.sh"; printf ':\n' > "$M/update_desc.sh"
+cp "$ASSETS/action.sh" "$ASSETS/manager.sh" "$M/"; printf ':\n' > "$M/update_desc.sh"
 cat > "$M/bin/pm" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -240,6 +241,7 @@ action() { : > "$M/log"; PATH="$M/bin:$PATH" STUB_LOG="$M/log" bash "$M/action.s
 STUB_INSTALL_RC=1 action; rc=$?
 check "action: failed install: non-zero exit" [ "$rc" != 0 ]
 check "action: failed install: no launch" sh -c '! grep -q "^am start" "$1"' _ "$M/log"
+check "action: failed install: says so" grep -qxF '! Cannot install the manager app for user 0' "$M/out"
 STUB_INSTALL_RC=0 action; rc=$?
 check "action: install ok: exit 0" [ "$rc" = 0 ]
 check "action: install ok: launched for user 0" grep -q '^am start .*--user 0' "$M/log"

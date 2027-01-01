@@ -66,7 +66,7 @@ This repository builds HMA-OSS from upstream [frknkrc44/HMA-OSS](https://github.
 
 - Download `HMA-OSS-ZYGISK-v<version>.zip` from the releases page and install it with your root manager (Zygisk is required).
 - To check a download: `sha256sum HMA-OSS-ZYGISK-v<version>.zip` prints the sha256 that the release notes give for it. The manager app in the zip is signed with this fork's key: `unzip -p HMA-OSS-ZYGISK-v<version>.zip manager.apk > manager.apk && apksigner verify --print-certs manager.apk` (`apksigner` comes with the Android SDK build-tools) prints `certificate SHA-256 digest: 502e6805547cb8750c3498efc473176ca62a503e03273b796182699ca33b830c`.
-- The zip carries the manager app (`manager.apk`): a fresh install puts it into user 0, an update replaces it in every user that has it except user 999 (a dual apps space).
+- The zip carries the manager app (`manager.apk`): a fresh install puts it into the current user, an update replaces it in every user that has it except user 999 (a dual apps space).
 - Switching from an upstream build: the manager app here is signed with this fork's key under the same package name (`org.frknkrc44.hma_oss`), and the module answers only a manager signed with that key. Android does not update an app with a package signed by another key, so uninstall the upstream manager app before you install this module.
 
 ### Updates
@@ -88,13 +88,13 @@ Module (hooks in system_server):
 - Package manager: `getPackageSetting` is not hooked, so a hidden package always passes through the visibility filter.
 - Sync adapters: the sync adapter types are filtered at the binder methods, where the caller can still be told apart.
 - Input method: the spoofed keyboard is resolved by its service, not only by its package (a package can declare several), and the public enabled-subtype-list method is hooked first (from Android 16 the internal one no longer sees the caller); on Android 10-13, whose current and last subtype methods take no user id, the subtype is spoofed for callers in every user, not only in user 0.
-- Accessibility: system_server's own accessibility client is never answered as a spoofed caller; a spoofed app's client is forgotten when the app dies, also without removeClient.
+- Accessibility: system_server's own accessibility client is never answered as a spoofed caller.
 - Usage stats: the filtered events are returned as a new event list whose string pool is built from the kept events.
 - App zygote services: the app zygote flag is set on a copy of the service info, not on the package's own.
 - Storage isolation: with the alternative data isolation and system apps skipped, every system app stays out of the storage remount, not only the first one found.
 - Service: the config, status and filter statistics files are replaced through a temporary file and a rename; the new config is watched after each save; the manager's content provider is released after the service binder is handed over (it kept the manager at foreground priority); start-up looks up the package manager inside its error handling; exceptions rethrown by the service carry no frame of its reflective call.
 - Presets: a package event checks every preset, also for a package that is already in one, and finds a package installed in another user only; a GMS connection found on a package event is saved; system apps never go into the accessibility preset; removed apps are dropped from the known app list at boot.
-- Module scripts: the action does not launch the manager after a failed install, a failed install at module installation names the right user, and the module.prop reset renames a full copy over the file instead of writing it in place.
+- Module scripts: the action does not launch the manager after a failed install, and the module.prop reset renames a full copy over the file instead of writing it in place.
 
 Manager app:
 
