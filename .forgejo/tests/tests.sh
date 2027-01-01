@@ -526,9 +526,10 @@ if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     echo "SKIP module-ci.sh build step: no bash or git"
 else
     BW="$(mktemp -d "$SCRATCH/case.XXXXXX")"; mkdir -p "$BW/bin"
-    cat > "$BW/bin/setpriv" <<'EOF'
-#!/bin/sh
-case " $* " in *" kill "*) echo "kill-requested $*" >> "$SETPRIV_LOG"; exit 0 ;; esac
+    # the kill gets no environment, so the stub knows its log by itself; it records the tokens it sees
+    printf '#!/bin/sh\nSETPRIV_LOG="%s"\n' "$BW/setpriv.log" > "$BW/bin/setpriv"
+    cat >> "$BW/bin/setpriv" <<'EOF'
+case " $* " in *" kill "*) echo "kill-requested $* tokens=${FORGEJO_TOKEN:-}${GITHUB_TOKEN:-}" >> "$SETPRIV_LOG"; exit 0 ;; esac
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
 exec "$@"
 EOF
@@ -546,20 +547,20 @@ EOF
             printf 'build() { echo "stub build failed" >&2; return 1; }\n' > "$_b/.forgejo/module-ci.conf"
         fi
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
-        : > "$_b/setpriv.log"
+        : > "$BW/setpriv.log"
         if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
             no "build step $_k: setpriv stub not first on PATH, not run"; return
         fi
         _rc=0
-        (cd "$_b" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+        (cd "$_b" && env PATH="$BW/bin:$PATH" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" "$@" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         if [ "$_k" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
         else _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
-            && ! grep -q "unbound variable" "$_b/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$_b/setpriv.log"; then
+            && ! grep -q "unbound variable" "$_b/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$BW/setpriv.log"; then
             ok "module-ci.sh build step $_k${1:+ (caller exports $*)}: exit as expected, build user's processes killed"
         else
-            no "module-ci.sh build step $_k${1:+ (caller exports $*)} (rc=$_rc, $_res, kills: $(grep -c kill-requested "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
+            no "module-ci.sh build step $_k${1:+ (caller exports $*)} (rc=$_rc, $_res, kills: $(grep -c kill-requested "$BW/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
         fi
     }
     build_step ok
@@ -577,8 +578,8 @@ EOF
         printf 'line from outside the tree\n' > "$_s"
         printf 'build() { S=%q; echo zip > "$OUT/module.zip"; %s; }\n' "$_s" "$2" > "$_b/.forgejo/module-ci.conf"
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
-        : > "$_b/setpriv.log"; _rc=0
-        (cd "$_b" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid \
+        : > "$BW/setpriv.log"; _rc=0
+        (cd "$_b" && env PATH="$BW/bin:$PATH" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         _d="$_b/.ci-out/desc"
         if [ "$3" = ok ]; then
@@ -599,6 +600,48 @@ EOF
     # a hard link is a regular file too: the second name of the outside file must stop the step as well
     out_guard desc-hardlink 'ln "$S" "$OUT/desc"' 'desc is not a regular file'
     out_guard zip-hardlink 'rm "$OUT/module.zip" && ln "$S" "$OUT/module.zip"' 'module.zip is not a regular file'
+
+    # the runner gives the next step, which has the release token, what its command files hold: they are
+    # closed to the build user while his code runs, and a changed one stops the build. Made here as
+    # forgejo-runner 13.3.0 makes them (act/runner/step.go: mode 0666, one folder, GITHUB_* and FORGEJO_*
+    # name the same files).
+    # cmd_files <name> <build() body after the zip> <shell text before the build> <expected error | ok> [NAME=value ...]
+    cmd_files() {
+        _b="$BW/cmd-$1" _n="$1" _want="$4"; A="$BW/act-$1"; mkdir -p "$_b/.forgejo" "$A"; chmod 755 "$A"
+        cp "$ROOT/.forgejo/module-ci.sh" "$_b/.forgejo/"
+        printf 'build() { A=%q; echo zip > "$OUT/module.zip"; %s; }\n' "$A" "$2" > "$_b/.forgejo/module-ci.conf"
+        (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
+        _e=()
+        for _p in ENV:envs.txt PATH:pathcmd.txt OUTPUT:outputcmd.txt STATE:statecmd.txt STEP_SUMMARY:SUMMARY.md; do
+            : > "$A/${_p#*:}"; chmod 666 "$A/${_p#*:}"
+            _e+=("GITHUB_${_p%%:*}=$A/${_p#*:}" "FORGEJO_${_p%%:*}=$A/${_p#*:}")
+        done
+        (cd "$A" && eval "$3"); shift 4
+        : > "$BW/setpriv.log"; _rc=0
+        (cd "$_b" && env PATH="$BW/bin:$PATH" SERVER_URL=https://forge.invalid REPOSITORY=owner/repo \
+            FORGEJO_TOKEN="$(printf 'fixture-%s' forge)" GITHUB_TOKEN="$(printf 'fixture-%s' forge)" GITHUB_ACTIONS=true FORGEJO_ACTIONS=true \
+            "${_e[@]}" BASE_SHA="$(git rev-parse HEAD)" "$@" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
+        if [ "$_want" = ok ]; then
+            check "command files, $_n: exit 0, desc written" sh -c '[ "$1" = 0 ] && [ -f "$2" ]' _ "$_rc" "$_b/.ci-out/desc"
+        else
+            check "command files, $_n: stops with '$_want'" \
+                sh -c '[ "$1" != 0 ] && grep "^ERROR: " "$2" | grep -qF -e "$3" && [ ! -e "$4" ]' _ "$_rc" "$_b/out.log" "$_want" "$_b/.ci-out/desc"
+        fi
+    }
+    cmd_files untouched 'stat -c "%a %n" "$A"/* > "$OUT/modes"' : ok
+    check "command files: all five have mode 600 while the build user's code runs" \
+        sh -c '[ "$(grep -c "^600 " "$1")" = 5 ] && [ "$(wc -l < "$1")" = 5 ]' _ "$BW/cmd-untouched/.ci-out/modes"
+    check "build step: the kill carries none of the step's tokens, which the build user could read" \
+        sh -c 'grep -q "^kill-requested " "$1" && ! grep "^kill-requested " "$1" | grep -qv " tokens=\$"' _ "$BW/setpriv.log"
+    for f in envs.txt pathcmd.txt outputcmd.txt statecmd.txt SUMMARY.md; do
+        cmd_files "line-in-$f" "echo BASH_ENV=/evil >> \"\$A/$f\"" : "command files were changed"
+    done
+    cmd_files replaced 'cp "$A/envs.txt" "$A/n"; chmod 600 "$A/n"; mv "$A/n" "$A/envs.txt"' : "command files were changed"
+    cmd_files open-folder ':' 'chmod 777 .' "others can write in the folder"
+    check "command files, open-folder: the build user never ran" [ ! -e "$BW/cmd-open-folder/.ci-out/module.zip" ]
+    cmd_files link ':' 'mv envs.txt real; ln -s real envs.txt' "is not a regular file of this user"
+    cmd_files unnamed-env ':' : "the runner names no GITHUB_ENV" GITHUB_ENV= GITHUB_ACTIONS=
+    cmd_files unnamed-path ':' : "the runner names no GITHUB_PATH" GITHUB_PATH= FORGEJO_ACTIONS=
 fi
 
 # release env: an environment entry whose name is no shell identifier stays exported in bash and
